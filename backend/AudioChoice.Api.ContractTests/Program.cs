@@ -1907,6 +1907,135 @@ Assert(retainedSceneEvents.Count == 1,
     }
 }
 
+// Keyword safety net, real-incident regression: a single narrow sexual_nudity word-level hit
+// must NOT suppress the keyword net for a much longer sexual_explicit_vulgar_scene-worthy
+// passage sitting near it -- the real ACOTAR Part 1 production miss (see
+// AddUncoveredSexualCandidates' own remarks). Luna's fixture answer here is the lone
+// sexual_nudity event alone ("along her breasts", 41-42s); the keyword net must still see
+// the nearby grinding/moaning passage as uncovered (since sexual_nudity is no longer treated
+// as scene-level coverage) and seed a candidate for it, which Terra then confirms as
+// sexual_explicit_vulgar_scene.
+{
+    var nudityAdjacentRoot = Path.Combine(
+        Path.GetTempPath(), $"audiochoice-safety-net-nudity-adjacent-{Guid.NewGuid():N}");
+    try
+    {
+        var nudityAdjacentOptions = new OpenAIProcessingOptions
+        {
+            AnalysisModel = "gpt-5.6-luna",
+            SceneVerificationModel = "gpt-5.6-terra",
+            SceneEscalationModel = "gpt-5.6-sol",
+            ViolenceVerificationModel = "gpt-5.6-terra",
+            SolEscalationConfidenceThreshold = .95,
+            MinimumEventConfidence = .55,
+        };
+
+        // "along her breasts" at 41-42s triggers Luna's lone-nudity-hit fixture branch. The
+        // scene's own keyword cues ("grinding against him", "moaning his name") sit well
+        // past the 30s "already covered" proximity window around that single word (41-42s
+        // +/- 30s reaches only to 72s), proving the fix: before it, ANY Luna sexual event
+        // (including sexual_nudity) suppressed the net for 30s around it, which would have
+        // reached into this scene too since it starts at 55s. The scene here is pushed out
+        // to 85-105s specifically so it would survive even if the old bug's 30s radius were
+        // measured from the nudity hit's own end (42s) rather than its start -- it must be
+        // uncovered on the fix, and would also have been uncovered (for the wrong reason: the
+        // scene not yet being merged into range at all) if the old code accidentally still
+        // skipped it in a narrower repro, so the real proof is the assertion below that a
+        // sexual_explicit_vulgar_scene event exists for this fixture at all.
+        // CandidateWindows expands +/-12 SEGMENTS (not seconds) around each matching cue
+        // segment, then merges overlapping expanded windows. Without enough filler segments
+        // between the nudity cue and the scene cue, their two +/-12-segment windows overlap
+        // and merge into one before AddUncoveredSexualCandidates' "already covered" check
+        // ever sees them as separate windows -- which would make this test pass for the
+        // wrong reason (one merged window, never actually exercising the coverage check this
+        // test exists to prove). 30 one-second filler segments (indices 1-30) push the real
+        // scene's own cue segment to index 31, whose own -12 expansion starts at index 19 --
+        // past the nudity segment's own +12 expansion (ends at index 13) -- so the two stay
+        // as genuinely separate candidate windows, the same margin the existing lane-isolation
+        // fixture above already relies on for the same reason.
+        var nudityAdjacentFillerSegments = Enumerable.Range(0, 30)
+            .Select(index => new TranscriptSegment(
+                43.0 + index, 43.0 + index + 1, "Morning birds called outside."))
+            .ToArray();
+        var nudityAdjacentSegments = new[]
+        {
+            new TranscriptSegment(0, 40, "They talked for a while by the window."),
+            new TranscriptSegment(
+                41, 42, "A sound trembled down his neck, along her breasts.", new[]
+                {
+                    new TranscriptWord("A", 41.0, 41.1),
+                    new TranscriptWord("sound", 41.1, 41.3),
+                    new TranscriptWord("trembled", 41.3, 41.5),
+                    new TranscriptWord("down", 41.5, 41.6),
+                    new TranscriptWord("his", 41.6, 41.7),
+                    new TranscriptWord("neck,", 41.7, 41.8),
+                    new TranscriptWord("along", 41.8, 41.9),
+                    new TranscriptWord("her", 41.9, 42.0),
+                    new TranscriptWord("breasts.", 42.0, 42.0),
+                }),
+        }
+            .Concat(nudityAdjacentFillerSegments)
+            .Concat(new[]
+            {
+                new TranscriptSegment(
+                    85, 105,
+                    "He pushed her against the wall, grinding against him until she was moaning his name.",
+                    new[]
+                    {
+                        new TranscriptWord("He", 85.0, 85.3),
+                        new TranscriptWord("pushed", 85.3, 85.8),
+                        new TranscriptWord("her", 85.8, 86.0),
+                        new TranscriptWord("against", 86.0, 86.4),
+                        new TranscriptWord("the", 86.4, 86.5),
+                        new TranscriptWord("wall,", 86.5, 86.9),
+                        new TranscriptWord("grinding", 86.9, 87.4),
+                        new TranscriptWord("against", 87.4, 87.8),
+                        new TranscriptWord("him", 87.8, 88.0),
+                        new TranscriptWord("until", 88.0, 88.3),
+                        new TranscriptWord("she", 88.3, 88.5),
+                        new TranscriptWord("was", 88.5, 88.7),
+                        new TranscriptWord("moaning", 88.7, 89.2),
+                        new TranscriptWord("his", 89.2, 89.4),
+                        new TranscriptWord("name.", 89.4, 104.0),
+                    }),
+                new TranscriptSegment(106, 116, "Morning came, and with it the ordinary day."),
+            })
+            .ToArray();
+        var nudityAdjacentModelClient = new FixtureAnalysisModelClient();
+        var nudityAdjacentDataPaths = new AudioChoiceDataPaths(
+            new FakeWebHostEnvironment(nudityAdjacentRoot),
+            new ConfigurationBuilder().Build());
+        var nudityAdjacentProvider = new OpenAIContentAnalysisProvider(
+            nudityAdjacentModelClient, nudityAdjacentOptions, nudityAdjacentDataPaths,
+            NullLogger<OpenAIContentAnalysisProvider>.Instance);
+
+        var nudityAdjacentResult = await nudityAdjacentProvider.Analyze(
+            nudityAdjacentSegments, null, CancellationToken.None);
+
+        Assert(
+            nudityAdjacentResult.Any(
+                item => item.EventID == ContentTaxonomy.Mappings["sexual_nudity"].EventID),
+            "This test's own premise -- that Luna reported a lone sexual_nudity event -- was " +
+            "not exercised; the fixture stopped matching RespondToLuna's lone-nudity branch.");
+        Assert(
+            nudityAdjacentResult.Any(
+                item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"].EventID),
+            "The keyword safety net did not surface a sexual_explicit_vulgar_scene event for " +
+            "the grinding/moaning passage sitting near a lone sexual_nudity hit -- the real " +
+            "ACOTAR Part 1 production miss this fix exists to close: a narrow sexual_nudity " +
+            "word-level event must never be treated as coverage for a much longer scene " +
+            "nearby, since sexual_nudity never receives its own scene-boundary review.");
+        Assert(
+            nudityAdjacentModelClient.TerraCallCount >= 1,
+            "The keyword safety net's candidate for the grinding/moaning passage was never " +
+            "sent to Terra for confirmation.");
+    }
+    finally
+    {
+        if (Directory.Exists(nudityAdjacentRoot)) Directory.Delete(nudityAdjacentRoot, true);
+    }
+}
+
 // Keyword safety net, regression for the real failure this fix originally introduced: a real
 // Luna-confirmed scene sitting close in time to an uncovered keyword-cue window (both inside
 // CoalesceSceneCandidates' 45-second merge gap) must NOT have its own Terra review diluted by
@@ -4475,6 +4604,20 @@ sealed class FixtureAnalysisModelClient : IAnalysisModelClient
             ]}
             """;
         }
+        if (input.Contains("along her breasts", StringComparison.Ordinal))
+        {
+            // Exactly what the real incident's Luna batch returned: a single narrow
+            // sexual_nudity word-level hit, with nothing reported for the much longer
+            // grinding/biting/moaning passage around it -- see AddUncoveredSexualCandidates'
+            // own remarks for the real incident (ACOTAR Part 1) this guards against.
+            return """
+            {"events":[
+              {"label":"sexual_nudity","startTime":41,"endTime":42,"confidence":0.9,
+               "safeDescription":"A character removes clothing or is described without clothing",
+               "profanityWord":null,"quote":"along her breasts"}
+            ]}
+            """;
+        }
         if (!input.Contains("kissed him slowly", StringComparison.Ordinal))
         {
             // Exactly what the real incident's Luna batch returned for the passage a
@@ -4517,22 +4660,26 @@ sealed class FixtureAnalysisModelClient : IAnalysisModelClient
 
         var isSexualViolenceLane = input.Contains("sexual-violence skip range", StringComparison.Ordinal);
         var isSafetyNetLane = input.Contains("bit down as she moaned", StringComparison.Ordinal);
+        var isNudityAdjacentSceneLane = input.Contains("grinding against him", StringComparison.Ordinal);
         var nonconsensualEvidence = isSexualViolenceLane ? "true" : "false";
         var quote = isSexualViolenceLane
             ? "refused to let go"
             : isSafetyNetLane
                 ? "bit down as she moaned"
-                : "crossed the room and kissed";
+                : isNudityAdjacentSceneLane
+                    ? "grinding against him"
+                    : "crossed the room and kissed";
         var safeDescription = isSexualViolenceLane
             ? "Sexual violence is described"
             : "Sustained consensual sexual activity";
+        var (sceneStart, sceneEnd) = isNudityAdjacentSceneLane ? (85, 104) : (10, 29);
 
         return $$"""
         {"candidates":[
           {"candidateKey":"{{candidateKey}}","accepted":true,"needsEscalation":false,
            "directSexualActEvidence":true,"sustainedBeyondKissing":true,
            "nonconsensualEvidence":{{nonconsensualEvidence}},
-           "startTime":10,"endTime":29,"confidence":0.97,
+           "startTime":{{sceneStart}},"endTime":{{sceneEnd}},"confidence":0.97,
            "safeDescription":"{{safeDescription}}",
            "quote":"{{quote}}"}
         ]}

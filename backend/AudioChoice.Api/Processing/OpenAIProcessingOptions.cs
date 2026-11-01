@@ -433,7 +433,25 @@ public sealed class OpenAIProcessingOptions
     // across two scan_results rows for the same edition only works if their scanner_version
     // values are not identical, and a hardcoded default here left no way to achieve that
     // without hand-editing the shared default for a worker that will likely be torn down.
-    public string ScannerVersion { get; init; } = "8.0-three-category";
+    //
+    // Bumped to 8.1 together with BaseAnalysisPromptVersion (see that constant's own remarks
+    // for the fade-to-black/crude-dialogue worked examples) and a real fix to
+    // AddUncoveredSexualCandidates' "already covered" check: a real production miss on ACOTAR
+    // Part 1 (a dramatized audiobook) showed a single narrow sexual_nudity word-level hit
+    // ("along her breasts") silently suppressing the keyword safety net for the ~30-second
+    // radius around it, which swallowed a genuine multi-minute sexual_explicit_vulgar_scene
+    // (grinding, biting, "moaning my name") that extended well past that radius -- the scanner
+    // reported only the single nudity word and missed the entire surrounding scene. The
+    // coverage check now only treats scene-capable labels (sexual_complete_scene legacy,
+    // sexual_explicit_vulgar_scene, sexual_violence) as proof a window has already been
+    // reviewed; sexual_nudity never receives its own scene-boundary review and must never be
+    // treated as coverage for a passage around it again. Also fixed DeterministicContentDetector
+    // .SceneCueRegex's "between (her/his/their) legs" phrase to also match first-person
+    // "between my legs" -- the exact wording in the same missed ACOTAR passage, and common in
+    // first-person narration generally. A scan made under the prior version may be missing a
+    // real scene a nearby nudity hit silently absorbed, or missing a first-person "between my
+    // legs" cue outright; both require a re-scan to correct, not merely a re-filter.
+    public string ScannerVersion { get; init; } = "8.2-biting-grinding-escalation";
     /// <summary>Only jobs in this lane may be claimed by this worker instance.</summary>
     public string ProcessingLane { get; init; } = ScanProcessingLanes.AzureOpenAI;
     /// <summary>

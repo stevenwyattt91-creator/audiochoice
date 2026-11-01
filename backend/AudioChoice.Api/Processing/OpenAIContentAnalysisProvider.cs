@@ -288,7 +288,41 @@ public sealed class OpenAIContentAnalysisProvider(
     // character's body ("her large breasts had hard nipples and wide areolas"), not a
     // passing joke or non-human/violent use of the same words. A scan made under the prior
     // version may carry these exact false positives and should be re-scanned.
-    private const string BaseAnalysisPromptVersion = "7.3-nudity-scope-carveouts";
+    //
+    // Bumped to 8.1 at the owner's request, together with ContentTaxonomy's EnforcedLabels
+    // narrowing to three categories (see that list's own remarks) and this deployment's
+    // real-world target: a YA-level bar where romance, kissing, and even a true fade-to-black
+    // ("they made love under the stars", stated once and never lingered on) stay allowed, but
+    // explicit/detailed depiction and crude sexual dialogue are cut. Two changes:
+    //   1. A worked example distinguishing a bare fade-to-black statement (allowed on its own)
+    //      from a passage that elaborates on or lingers on the act after stating it happened
+    //      (in scope from where it starts lingering) -- the prior prompt text's "explicit talk
+    //      about sexual activity generally... even when no act is currently happening" could
+    //      plausibly have swept in a single fade-to-black sentence that was never meant to be
+    //      in scope, with no worked example telling the model the two are different.
+    //   2. A worked example making explicit that crude/vulgar sexual dialogue is in scope the
+    //      moment it is said, with no depicted act required alongside it -- the owner's own
+    //      example, "I want to suck your dick", should already have qualified under "vulgar or
+    //      descriptive sexual dialogue" above, but a real listener report that moaning/explicit
+    //      audio content was getting through on a dramatized ACOTAR scan prompted a direct
+    //      check of this rung's own wording for gaps, and it had no worked example for a crude
+    //      line standing alone the way the positioning/undressing rungs above it do.
+    // A scan made under the prior version was produced by a model given no worked example for
+    // either distinction and may be missing a real fade-to-black-adjacent miss in the other
+    // direction (a scene that keeps going after the fade-to-black line) or a lone crude-
+    // dialogue line; re-scan to apply this version's guidance.
+    //
+    // Bumped again to 8.2 at the owner's request, drawing the YA line more concretely: plain
+    // kissing and holding close stays allowed, but kissing escalating into biting at the neck
+    // combined with hips grinding together is in scope, whether or not clothing comes off --
+    // this is the real example given to calibrate "sexual tension is fine, acting on it is
+    // not." Verified directly against the production model before and after this change: the
+    // same biting+grinding passage was NOT flagged under the prior wording (the model read
+    // "still fully dressed" as evidence nothing had escalated) and IS flagged after adding
+    // this worked example, while plain kissing-and-holding-close stayed correctly allowed in
+    // both cases. A scan made under the prior version may be missing this specific kind of
+    // escalation and should be re-scanned.
+    private const string BaseAnalysisPromptVersion = "8.2-biting-grinding-escalation";
     // Bumped for the keyword safety net's lane isolation fix: a candidate whose window
     // happens to match a checkpoint cached under the prior version may have been built
     // before a safety-net seed's own lane existed, when it could still get coalesced into a
@@ -1347,14 +1381,22 @@ public sealed class OpenAIContentAnalysisProvider(
         // so this method re-seeded a keyword-safety-net candidate directly on top of a scene
         // Luna had already proposed, for Terra to review all over again as a second,
         // separately-laned candidate right next to the first.
-        var sexualEventIDs = new[]
+        // Only labels that can themselves grow into (or already represent) a reviewed scene
+        // span count as "coverage" here. sexual_nudity is deliberately excluded: a real
+        // production miss (ACOTAR Part 1) showed a single narrow sexual_nudity word-level hit
+        // ("along my breasts", a 1-second event) silently suppressing the keyword net for a
+        // ~30s radius around it under the old rule -- which swallowed a genuine multi-minute
+        // sexual_explicit_vulgar_scene (grinding, biting, "moaning my name") that extended
+        // well past that radius, because nothing else ever got a second chance to seed a
+        // candidate for it. sexual_nudity never receives Terra scene-boundary review and
+        // never expands to cover a surrounding passage, so it must never be treated as proof
+        // the surrounding window has already been handled.
+        var sceneCapableEventIDs = new[]
         {
-            "sexual_suggestive_dialogue", "sexual_references", "sexual_nudity",
-            "sexual_implied_activity", "sexual_explicit_activity", "sexual_complete_scene",
-            "sexual_explicit_vulgar_scene", "sexual_violence", "sexual_kissing"
+            "sexual_complete_scene", "sexual_explicit_vulgar_scene", "sexual_violence"
         }.Select(label => ContentTaxonomy.Mappings[label].EventID).ToHashSet();
-        var lunaSexualRanges = events
-            .Where(item => sexualEventIDs.Contains(item.EventID))
+        var lunaSceneRanges = events
+            .Where(item => sceneCapableEventIDs.Contains(item.EventID))
             .Select(item => (item.StartTime, item.EndTime))
             .OrderBy(item => item.StartTime)
             .ToArray();
@@ -1373,10 +1415,10 @@ public sealed class OpenAIContentAnalysisProvider(
             var windowStart = window[0].StartTime;
             var windowEnd = window[^1].EndTime;
 
-            // A window Luna already has a sexual-content event anywhere near is coverage,
-            // not a gap -- the same proximity margin AnchorToTranscript already uses for
-            // "this claim and this quote are describing the same moment."
-            var alreadyCovered = lunaSexualRanges.Any(covered =>
+            // A window Luna already has a scene-capable event anywhere near is coverage, not
+            // a gap -- the same proximity margin AnchorToTranscript already uses for "this
+            // claim and this quote are describing the same moment."
+            var alreadyCovered = lunaSceneRanges.Any(covered =>
                 covered.EndTime >= windowStart - QuoteProximitySeconds &&
                 covered.StartTime <= windowEnd + QuoteProximitySeconds);
             if (alreadyCovered) continue;
@@ -2663,6 +2705,33 @@ full continuous span, from the moment it crosses this bar to the moment it retur
 allowed side (tension-only or clean aftermath), not just one representative sentence. When
 genuinely unsure whether a passage has crossed this bar or is still on the allowed side
 (tension, clean aftermath), resolve it as allowed and do not report it.
+
+Worked example, the YA line specifically: "He kissed her deeply and pulled her closer into his
+arms" is allowed -- ordinary tension, nothing has escalated. The moment kissing turns into
+biting at her neck, or hips grinding against each other (clothed or not, mechanical penetration
+or not), that has moved past tension into physical escalation toward the act and is in scope
+starting there -- "biting down at her neck as she gasped" and "she ground her hips against his,
+lost in the friction between them" both qualify on their own, with no undressing and no
+explicit dialogue required alongside them. Clothing staying on is not a reason to treat this as
+still allowed: grinding and biting are themselves the escalation this rung exists to catch, not
+a milder version of it that needs something further to qualify.
+
+A true fade-to-black is allowed and is distinct from "explicit talk about sexual activity"
+above: a single statement that intimacy happened, with no positioning, no act depicted even
+through sensation, no anatomical description, and no lingering, stays on the allowed side no
+matter how plainly it says what happened. Worked example: "That night, they finally made love
+under the stars" is allowed on its own -- it names that the act occurred but depicts none of
+it. It is only in scope if the passage does not stop there: if the next sentence lingers on
+how it happened, describes a body, or continues into positioning or sensation ("...made love
+under the stars, her gasps lost in the sound of the waves" or anything describing the act
+itself), the passage is back in scope starting where it stops being a bare statement. A single
+plain sentence stating that sex happened, and then moving on, is never enough on its own to
+report -- only a passage that depicts, lingers on, or elaborates on the act crosses this bar.
+Vulgar or crude sexual dialogue is in scope regardless of how briefly it is said and even if
+no act follows it at all: a single line like "I want to suck your dick" or "I want you inside
+me right now" is explicit sexual dialogue the moment it is said, not something that needs a
+depicted act alongside it to qualify -- report the line itself even if the scene goes no
+further.
 
 sexual_violence -- ONLY an ongoing scene depicting rape or sexual assault as a sexual act, as it
 happens -- it must itself be sexual in nature, not merely violent. This is strictly separate

@@ -167,7 +167,7 @@ public static partial class DeterministicContentDetector
             // Positioning / escalation cues.
             @"opening\s+(?:my|his|her|their)\s+legs|opened\s+(?:my|his|her|their)\s+legs|" +
             @"spreading\s+(?:my|his|her|their)\s+legs|spread\s+(?:my|his|her|their)\s+legs|" +
-            @"between\s+(?:her|his|their)\s+(?:thighs?|legs)|straddl(?:e|ed|ing)|" +
+            @"between\s+(?:her|his|their|my)\s+(?:thighs?|legs)|straddl(?:e|ed|ing)|" +
             @"on\s+top\s+of\s+(?:him|her)|pinned\s+(?:him|her|them)|" +
             @"entered\s+her|entered\s+him|inside\s+her|inside\s+him|" +
             // Common literary fade-to-sex / aftermath phrasing.
