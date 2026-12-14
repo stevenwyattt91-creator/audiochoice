@@ -322,7 +322,31 @@ public sealed class OpenAIContentAnalysisProvider(
     // this worked example, while plain kissing-and-holding-close stayed correctly allowed in
     // both cases. A scan made under the prior version may be missing this specific kind of
     // escalation and should be re-scanned.
-    private const string BaseAnalysisPromptVersion = "8.2-biting-grinding-escalation";
+    //
+    // Bumped again to 8.3 at the owner's explicit request to tighten back up after two rounds
+    // of loosening: this deployment's own top-level ceiling said "crude jokes... are all
+    // explicitly ALLOWED", with no distinction between a non-sexual crude joke (profanity,
+    // insults, gross-out humor) and a crude joke or insult whose actual content is sexual.
+    // A real production example (Dungeon Crawler Carl: The Gate of the Feral Gods, a sentient
+    // sex-doll character named Samantha) showed the gap directly: "He says he'd rather
+    // fornicate with a razor elemental than stick it in you ever again!", delivered as a
+    // jealous insult mid-fight with no undressing, positioning, or act happening, produced no
+    // event at all under the prior wording, because it read as an allowed "crude joke" rather
+    // than sexual dialogue. The rule now states the real test explicitly: a crude line's tone
+    // or target (insult, taunt, jealousy, comedy) does not matter -- what matters is whether
+    // its content is sexual (a sex act, a sexual body part, sexual arousal) or not. "You crazy
+    // bitch" stays allowed (crude, not sexual); "he'd rather fornicate with X" or "does she
+    // have an uncircumcised penis" are now in scope (crude AND sexual), reported at their own
+    // narrow line boundary without pulling in the unrelated scene around them. Verified
+    // directly against the production model on real passages from the same book: the
+    // Samantha line and a crude genital insult both now correctly produce an event; "you
+    // crazy bitch", "fuck me" as a bare exclamation, "we were all prostitutes" used
+    // figuratively, and the "Cockblock" achievement name all correctly stay allowed. Two
+    // additional real catches confirmed correct with the owner directly rather than assumed:
+    // "Grul can suck my dick" (a one-line crude dismissal) and a loot-box item literally named
+    // "gold makeup sex is the best sex box" both now correctly report, since both are sexual
+    // in content even though neither is a depicted act or a scene.
+    private const string BaseAnalysisPromptVersion = "8.3-sexual-crude-dialogue";
     // Bumped for the keyword safety net's lane isolation fix: a candidate whose window
     // happens to match a checkpoint cached under the prior version may have been built
     // before a safety-net seed's own lane existed, when it could still get coalesced into a
@@ -2617,14 +2641,28 @@ reference removes narration the listener wanted to hear.
 
 This deployment looks for exactly three things, permanently narrowed down from a much larger
 set of sexual-content rungs at the owner's explicit request. Ordinary romantic or sexual
-tension, flirtation, innuendo, crude jokes, suggestive dialogue, nudity mentioned only in
-passing with no anatomical word, kissing, pulling a partner close, and straddling are all
-explicitly ALLOWED and must never be reported under any label -- that is the ceiling for
-"building tension without acting on it." The moment a passage moves past that ceiling into
-undressing with sexual intent, further physical positioning toward the act (beyond straddling),
-vulgar or descriptive sexual dialogue, talking about sexual activity explicitly (including
-masturbation), or the act itself happening in any form, it is in scope and must be reported.
-Only the three things below qualify at all.
+tension, flirtation, innuendo, non-sexual crude jokes (profanity, insults, gross-out humor with
+no sexual content), suggestive dialogue, nudity mentioned only in passing with no anatomical
+word, kissing, pulling a partner close, and straddling are all explicitly ALLOWED and must
+never be reported under any label -- that is the ceiling for "building tension without acting
+on it." The moment a passage moves past that ceiling into undressing with sexual intent,
+further physical positioning toward the act (beyond straddling), vulgar or descriptive sexual
+dialogue (even when phrased as an insult, taunt, or joke rather than seduction), talking about
+sexual activity explicitly (including masturbation), or the act itself happening in any form,
+it is in scope and must be reported. Only the three things below qualify at all.
+
+A crude joke or insult being funny, mean, or aimed at someone rather than seductive does not
+make it allowed if its actual content is sexual: "he'd rather fornicate with a razor elemental
+than sleep with you again" and "does she have an uncircumcised penis" are both crude jokes/
+insults by delivery, but their content is sexual (a sex act, and a crude sexual descriptor of
+someone's body), so both are in scope under sexual_explicit_vulgar_scene. The test is what the
+line is actually about, not its tone or target: a character calling someone stupid, ugly, or a
+jerk is a non-sexual insult and stays allowed no matter how crude the language is; a character
+describing a sex act, sexual body part, or sexual arousal -- as an insult, as comedy, as
+jealousy, in anger, or in any other tone -- is sexual content and is in scope. This applies
+however briefly it is said, including a single line in the middle of an otherwise non-sexual
+scene (an argument, a monster fight, a joke exchange): report just that line, at its own
+narrow boundary, without pulling in the unrelated scene around it.
 
 sexual_nudity -- ONLY a specific anatomical word or its direct synonym naming intimate anatomy,
 used to describe a HUMAN character's body in a sexual or body-revealing way. Genitalia (penis,
@@ -2705,6 +2743,16 @@ full continuous span, from the moment it crosses this bar to the moment it retur
 allowed side (tension-only or clean aftermath), not just one representative sentence. When
 genuinely unsure whether a passage has crossed this bar or is still on the allowed side
 (tension, clean aftermath), resolve it as allowed and do not report it.
+
+Worked example, crude sexual dialogue with no scene around it at all: during a chaotic monster
+fight, one character shrieks at another, "He says he'd rather fornicate with a razor elemental
+than stick it in you ever again!" This is in scope as sexual_explicit_vulgar_scene -- report
+just this line, not the surrounding fight -- even though it is delivered as a jealous insult in
+the middle of combat, with no undressing, no positioning, and no act happening. Compare: "You
+crazy bitch!" and "What the hell is going on up there?" said moments earlier in the same scene
+are ordinary crude language with no sexual content and stay allowed. The distinguishing test is
+the same one stated above: a crude line about a sex act or sexual body part is in scope no
+matter how it is delivered; a crude line with no sexual content is not, no matter how vulgar.
 
 Worked example, the YA line specifically: "He kissed her deeply and pulled her closer into his
 arms" is allowed -- ordinary tension, nothing has escalated. The moment kissing turns into
