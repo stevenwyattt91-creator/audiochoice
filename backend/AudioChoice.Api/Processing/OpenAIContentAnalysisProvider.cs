@@ -346,7 +346,18 @@ public sealed class OpenAIContentAnalysisProvider(
     // "Grul can suck my dick" (a one-line crude dismissal) and a loot-box item literally named
     // "gold makeup sex is the best sex box" both now correctly report, since both are sexual
     // in content even though neither is a depicted act or a scene.
-    private const string BaseAnalysisPromptVersion = "8.3-sexual-crude-dialogue";
+    // Bumped for the transport swap off the self-hosted Lambda Cloud GPU box entirely:
+    // transcription moved from faster-whisper on that host to DeepInfra's hosted
+    // openai/whisper-large-v3, and analysis moved from the self-hosted Qwen3.6-27B vLLM
+    // server to DeepInfra's hosted nvidia/NVIDIA-Nemotron-3-Super-120B-A12B. The
+    // classification policy this file enforces is unchanged -- the prompt text did not
+    // move -- but a different model is answering it, evaluated separately against this
+    // session's own real calibration cases (the Samantha razor-elemental line, fade-to-
+    // black, biting/grinding escalation, plain YA kissing, crude dialogue) rather than
+    // assumed to match Qwen3.6's answers on every passage. A result written under the
+    // prior version came from a different model and a different transcription source
+    // entirely, and must never be presented as though this one had produced it.
+    private const string BaseAnalysisPromptVersion = "8.4-deepinfra-transport";
     // Bumped for the keyword safety net's lane isolation fix: a candidate whose window
     // happens to match a checkpoint cached under the prior version may have been built
     // before a safety-net seed's own lane existed, when it could still get coalesced into a

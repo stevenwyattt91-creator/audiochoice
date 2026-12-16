@@ -44,6 +44,16 @@ public sealed class DeepInfraModelClient(
             ["messages"] = new JsonArray(
                 new JsonObject { ["role"] = "user", ["content"] = input }),
             ["temperature"] = schemaName == "audiochoice_scan_events" ? 0.7 : 0.0,
+            // Same fix as VllmModelClient's own Qwen3.6 calls, for the same reason: a
+            // DeepInfra-hosted Nemotron tier reasons by default and returns the trace in its
+            // own "reasoning_content" field, separate from "content" -- confirmed directly
+            // against the real API (a plain "reply OK" call spent its whole token budget on
+            // an unreturned reasoning block and never reached the answer). This pipeline's
+            // schema-constrained answers do not need that trace, and paying its token cost
+            // and latency on every single batch call would make a full book's scan far
+            // slower and more expensive than it needs to be, the same production problem
+            // this exact fix solved for Qwen3.6 on vLLM.
+            ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false },
             ["response_format"] = new JsonObject
             {
                 ["type"] = "json_schema",
