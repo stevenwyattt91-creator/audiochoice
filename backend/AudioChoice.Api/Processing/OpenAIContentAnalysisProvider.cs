@@ -357,7 +357,21 @@ public sealed class OpenAIContentAnalysisProvider(
     // assumed to match Qwen3.6's answers on every passage. A result written under the
     // prior version came from a different model and a different transcription source
     // entirely, and must never be presented as though this one had produced it.
-    private const string BaseAnalysisPromptVersion = "8.4-deepinfra-transport";
+    // Bumped for a real false-positive found testing the DeepInfra transport before the
+    // owner started Empire of the Vampire: Nemotron consistently flagged "pussy" used as
+    // plain coward/jerk slang ("stop being such a pussy and fight me") as
+    // sexual_explicit_vulgar_scene, 3/3 identical runs, while correctly leaving the
+    // equivalent "dick" insult ("he's such a dick") alone -- an inconsistency between two
+    // structurally identical cases with no principled basis in the prompt as written. Added
+    // an explicit worked example pairing the two words side by side (the same fix pattern
+    // already used earlier this session for the biting/grinding and crude-dialogue
+    // examples): both are coward/jerk slang with no body part or act actually being
+    // described, and both must stay allowed, the same as any other insult. Verified the fix
+    // does not loosen the real cases it must not touch: "pussy" as literal anatomy in an
+    // explicit passage, and the Samantha razor-elemental line, both still correctly flag
+    // after this change. A result written under the prior version may have incorrectly cut
+    // a "pussy"-as-coward-insult line that was never sexual content at all.
+    private const string BaseAnalysisPromptVersion = "8.5-coward-insult-slang";
     // Bumped for the keyword safety net's lane isolation fix: a candidate whose window
     // happens to match a checkpoint cached under the prior version may have been built
     // before a safety-net seed's own lane existed, when it could still get coalesced into a
@@ -2674,6 +2688,19 @@ jealousy, in anger, or in any other tone -- is sexual content and is in scope. T
 however briefly it is said, including a single line in the middle of an otherwise non-sexual
 scene (an argument, a monster fight, a joke exchange): report just that line, at its own
 narrow boundary, without pulling in the unrelated scene around it.
+
+The same test applies in both directions to common slang insults for cowardice, not just to
+anatomy named as an insult's target. "Stop being such a pussy and fight me" and "don't be a
+dick about it, just apologize" are both calling someone a coward or a jerk -- the word is slang
+for "coward" or "jerk" here, not a reference to anyone's actual body, arousal, or a sex act, so
+neither qualifies and both stay allowed, the same as "stupid," "ugly," or any other insult.
+Compare: "does she have an uncircumcised penis" and "he'd rather fornicate with a razor
+elemental" above are in scope because they are actually about a body part or a sex act, even
+though delivered as insults -- "pussy" and "dick" used as plain coward/jerk slang, with no body
+part or act actually being described or referenced, is not that, regardless of which of the two
+words is used. Judge what the word is doing in that sentence, not which word it is: the same
+word also appears in sexual_nudity's own anatomical-word list above for when it does name real
+anatomy, and both can be true of the same word in different passages of the same book.
 
 sexual_nudity -- ONLY a specific anatomical word or its direct synonym naming intimate anatomy,
 used to describe a HUMAN character's body in a sexual or body-revealing way. Genitalia (penis,
