@@ -371,7 +371,28 @@ public sealed class OpenAIContentAnalysisProvider(
     // explicit passage, and the Samantha razor-elemental line, both still correctly flag
     // after this change. A result written under the prior version may have incorrectly cut
     // a "pussy"-as-coward-insult line that was never sexual content at all.
-    private const string BaseAnalysisPromptVersion = "8.5-coward-insult-slang";
+    // Bumped for a real structural miss found auditing Empire of the Vampire against its own
+    // transcript: a genuine, unambiguous ~30-second explicit scene (undressing, oral sex,
+    // climax, described through sensation and dialogue) produced zero events. Luna's first
+    // pass DID flag a real candidate inside it, but Terra's own context window
+    // (SentenceBoundedContext) stopped expanding almost immediately -- a single short,
+    // complete sentence ("her breath coming quicker as I slipped to my knees.") sat right
+    // next to the candidate on each side, and the window had always stopped at the first
+    // sentence boundary it met, with no floor on how little it could read first. Terra was
+    // handed a bare two-line, ~184-character fragment with none of the scene's own
+    // escalation visible on either edge, and correctly judged that fragment alone as
+    // ambiguous tension rather than confirming a scene it never actually saw. Verified
+    // directly: the same isolated fragment, sent to the real model exactly as Terra received
+    // it, produces no events; the same candidate with a wider window (expanded with this
+    // fix) correctly reports sexual_explicit_vulgar_scene. SentenceBoundedContext now
+    // requires at least AudioChoice.Api.Processing.OpenAIContentAnalysisProvider's own
+    // minimumContextExpansionSeconds (25s) of real expansion before a sentence boundary is
+    // allowed to stop it, so one short adjacent sentence cannot defeat the whole point of
+    // expanding for context. This is a structural fix to how much text Terra is shown, not a
+    // classification-policy change -- the prompt itself did not move. A scan made under the
+    // prior version may be missing a real scene for exactly this reason and should be
+    // re-scanned, not merely re-filtered, to pick this up.
+    private const string BaseAnalysisPromptVersion = "8.6-terra-context-floor";
     // Bumped for the keyword safety net's lane isolation fix: a candidate whose window
     // happens to match a checkpoint cached under the prior version may have been built
     // before a safety-net seed's own lane existed, when it could still get coalesced into a
@@ -964,7 +985,8 @@ public sealed class OpenAIContentAnalysisProvider(
         double start,
         double end,
         IReadOnlyList<TranscriptSegment> segments,
-        double maximumContextExpansionSeconds = 60)
+        double maximumContextExpansionSeconds = 60,
+        double minimumContextExpansionSeconds = 25)
     {
         var ordered = segments.OrderBy(segment => segment.StartTime).ToArray();
         var coreIndices = ordered
@@ -986,9 +1008,24 @@ public sealed class OpenAIContentAnalysisProvider(
             // window may reach, not about the segment grid it happens to be sliced into.
             if (start - candidate.StartTime > maximumContextExpansionSeconds) break;
             firstIndex -= 1;
-            // This segment itself closes a sentence, so the window now begins at the start
-            // of a new one -- a natural place to stop expanding backward.
-            if (TranscriptSentenceBoundaries.EndsWithSentenceEnd(candidate.Text)) break;
+            // This segment itself closes a sentence, so the window would stop expanding
+            // backward right here -- but only once it has reached at least
+            // minimumContextExpansionSeconds. A real production miss (Empire of the
+            // Vampire) found the sentence-boundary stop firing after a single short
+            // sentence immediately adjacent to the flagged span -- "her breath coming
+            // quicker as I slipped to my knees." is a complete sentence on its own -- which
+            // handed Terra a two-line fragment with none of the scene's own escalation on
+            // either side, and Terra correctly judged what little it was shown as still-
+            // ambiguous tension. Short, punchy sentences are common in exactly the
+            // intimate/explicit prose this window most needs to see past: stopping at the
+            // very first one defeats the whole point of expanding for context. The floor
+            // does not disable the sentence-boundary preference, it only requires the
+            // window to have actually used a meaningful share of its own budget first.
+            if (start - candidate.StartTime >= minimumContextExpansionSeconds &&
+                TranscriptSentenceBoundaries.EndsWithSentenceEnd(candidate.Text))
+            {
+                break;
+            }
         }
 
         var lastIndex = highIndex;
@@ -997,9 +1034,12 @@ public sealed class OpenAIContentAnalysisProvider(
             var candidate = ordered[lastIndex + 1];
             if (candidate.EndTime - end > maximumContextExpansionSeconds) break;
             lastIndex += 1;
-            // This newly included segment itself closes a sentence, so the window now ends
-            // at a natural break rather than mid-thought.
-            if (TranscriptSentenceBoundaries.EndsWithSentenceEnd(candidate.Text)) break;
+            // Same floor, same reasoning, forward direction.
+            if (candidate.EndTime - end >= minimumContextExpansionSeconds &&
+                TranscriptSentenceBoundaries.EndsWithSentenceEnd(candidate.Text))
+            {
+                break;
+            }
         }
 
         return ordered[firstIndex..(lastIndex + 1)];

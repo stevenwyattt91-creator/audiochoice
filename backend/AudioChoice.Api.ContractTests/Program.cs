@@ -716,28 +716,55 @@ Assert(abbreviationBetween.Count == 1,
     var contextSegments = new[]
     {
         new TranscriptSegment(0, 10, "Long before this, they had argued in the kitchen."),
-        new TranscriptSegment(10, 20, "That was over now."),
-        new TranscriptSegment(20, 30, "She crossed the room toward him"), // no terminator: mid-thought
-        new TranscriptSegment(30, 40, "and kissed him without a word."),
-        new TranscriptSegment(40, 50, "Later they lay together, breathing slowly."),
-        new TranscriptSegment(50, 60, "Morning came, and with it the ordinary day."),
-        new TranscriptSegment(60, 70, "He made coffee while she dressed."),
+        new TranscriptSegment(10, 35, "That had nothing at all to do with what came after."),
+        new TranscriptSegment(35, 45, "She crossed the room toward him"), // no terminator: mid-thought
+        new TranscriptSegment(45, 55, "and kissed him without a word."),
+        new TranscriptSegment(55, 65, "Later they lay together, breathing slowly."),
+        new TranscriptSegment(65, 95, "Morning came much later, well after the ordinary day began."),
+        new TranscriptSegment(95, 105, "He made coffee while she dressed."),
     };
 
-    // The candidate spans 25-45, inside the "she crossed the room... breathing slowly"
-    // passage. Backward, the window must stop expanding once it reaches a segment that
-    // itself closes a sentence -- here, "That was over now." (10-20) -- rather than reading
-    // in the unrelated argument before it. Forward, it must stop at "Morning came..."
-    // (50-60), which itself closes a sentence, rather than continuing into the coffee line.
-    var context = OpenAIContentAnalysisProvider.SentenceBoundedContext(25, 45, contextSegments);
+    // The candidate spans 40-60, inside the "she crossed the room... breathing slowly"
+    // passage. Backward, the nearest sentence boundary ("...argued in the kitchen.",
+    // 0-10) sits 30+ seconds away -- past the minimum floor -- so the window stops there
+    // rather than reading further back into unrelated narration still further out.
+    // Forward, "Morning came..." (65-95) is the nearest sentence boundary past the floor,
+    // so the window stops there rather than continuing into the coffee line.
+    var context = OpenAIContentAnalysisProvider.SentenceBoundedContext(40, 60, contextSegments);
     Assert(
         context.Count > 0 && context[0].StartTime == 10,
         $"Terra's context window did not stop expanding backward at the nearest sentence " +
-        $"boundary (started at {context.FirstOrDefault()?.StartTime}).");
+        $"boundary past the minimum floor (started at {context.FirstOrDefault()?.StartTime}).");
     Assert(
-        context[^1].EndTime == 60,
+        context[^1].EndTime == 95,
         $"Terra's context window did not stop expanding forward at the nearest sentence " +
-        $"boundary (ended at {context[^1].EndTime}).");
+        $"boundary past the minimum floor (ended at {context[^1].EndTime}).");
+
+    // A real production miss (Empire of the Vampire): a single short, complete sentence
+    // immediately adjacent to the flagged span -- "her breath coming quicker as I slipped
+    // to my knees." -- stopped the window after reading almost nothing on that side,
+    // handing Terra a two-line fragment with none of the scene's own escalation visible on
+    // either edge. A sentence boundary within the minimum floor of the candidate must not
+    // stop expansion; the window must keep going until it reaches one past the floor (or
+    // the outer cap), so a single short sentence right at the edge cannot defeat the whole
+    // point of expanding for context.
+    var shortAdjacentSentence = new[]
+    {
+        new TranscriptSegment(0, 10, "The buildup had been going on for a while now."),
+        new TranscriptSegment(10, 20, "Tension had been rising between them for a while."),
+        new TranscriptSegment(60, 65, "She breathed quicker now."), // complete sentence, 5s before candidate
+        new TranscriptSegment(65, 75, "He ran his hands slowly along her skin"), // candidate
+        new TranscriptSegment(75, 80, "as she arched against him."), // complete sentence, 5s after candidate
+        new TranscriptSegment(80, 110, "Everything that happened next stayed between only the two of them."),
+        new TranscriptSegment(110, 150, "Much later, morning arrived, bright and ordinary and ending the moment for good."),
+    };
+    var minimalFragment = OpenAIContentAnalysisProvider.SentenceBoundedContext(65, 75, shortAdjacentSentence);
+    Assert(
+        minimalFragment.Count > 3,
+        $"A single short sentence immediately adjacent to the candidate defeated the " +
+        $"minimum context floor, handing Terra a bare fragment ({minimalFragment.Count} " +
+        "segment(s)) with none of the surrounding scene visible -- the real production " +
+        "miss this fix exists to correct.");
 
     // A candidate whose surrounding text has no sentence terminator at all within the cap
     // must still stop at the cap rather than reading indefinitely.
