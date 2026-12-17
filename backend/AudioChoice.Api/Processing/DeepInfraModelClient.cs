@@ -44,6 +44,14 @@ public sealed class DeepInfraModelClient(
             ["messages"] = new JsonArray(
                 new JsonObject { ["role"] = "user", ["content"] = input }),
             ["temperature"] = schemaName == "audiochoice_scan_events" ? 0.7 : 0.0,
+            // Explicit rather than relying on DeepInfra's own undocumented default: a real
+            // production failure (This Inevitable Ruin) was traced to responses silently
+            // hitting a 65536-token ceiling on a dense, crude-dialogue-heavy passage, every
+            // retry, with no max_tokens of our own in the request to begin with. Naming it
+            // explicitly does not raise that ceiling -- 65536 is the real limit observed in
+            // production, not a guess -- but it keeps this request's own behavior from
+            // silently changing if DeepInfra's default ever does.
+            ["max_tokens"] = 65536,
             // Same fix as VllmModelClient's own Qwen3.6 calls, for the same reason: a
             // DeepInfra-hosted Nemotron tier reasons by default and returns the trace in its
             // own "reasoning_content" field, separate from "content" -- confirmed directly
@@ -66,6 +74,18 @@ public sealed class DeepInfraModelClient(
             }
         };
         var payload = body.ToJsonString();
+
+        // Real production failure found importing a genuinely dense, crude-dialogue-heavy
+        // passage (This Inevitable Ruin / Dungeon Crawler Carl): the model answered with a
+        // very long events array -- each event carrying a full verbatim quote/profanityWord
+        // field -- and ran out of output budget before closing the JSON, every single retry,
+        // identically. DeepInfra's API returns this as a normal HTTP 200 with
+        // finish_reason: "length", not an error status, so without this check the caller saw
+        // "success" and only failed later trying to parse the truncated body as JSON -- with
+        // nothing here to tell the ordinary retry loop this was never going to converge by
+        // simply asking again.
+        const int contextOverflowRetryLimit = 3;
+        var contextOverflowAttempts = 0;
 
         for (var attempt = 0; ; attempt += 1)
         {
@@ -110,6 +130,33 @@ public sealed class DeepInfraModelClient(
                     var root = JsonNode.Parse(responseJson)
                         ?? throw new InvalidOperationException(
                             $"{schemaName} returned invalid JSON.");
+                    var finishReason = root["choices"]?[0]?["finish_reason"]?.GetValue<string>();
+                    if (finishReason == "length")
+                    {
+                        contextOverflowAttempts += 1;
+                        if (contextOverflowAttempts > contextOverflowRetryLimit)
+                        {
+                            // Matches the message VllmModelClient's own context-overflow
+                            // branch throws, so OpenAIContentAnalysisProvider's existing
+                            // split-the-batch-in-half recovery (AnalyzeBatch's own catch
+                            // clauses) activates here too, without needing a second,
+                            // transport-specific recovery path in that caller.
+                            throw new HttpRequestException(
+                                $"{schemaName} failed: response truncated at the model's " +
+                                "output token ceiling (finish_reason=length) on " +
+                                $"{contextOverflowAttempts} consecutive attempts without " +
+                                "producing a complete answer -- exceeded context-overflow " +
+                                "retries for this batch size.");
+                        }
+
+                        logger.LogWarning(
+                            "{SchemaName} on {Model} was truncated at the output token " +
+                            "ceiling (finish_reason=length); retry {Attempt} of {Limit}.",
+                            schemaName, model, contextOverflowAttempts,
+                            contextOverflowRetryLimit);
+                        continue;
+                    }
+
                     var content = root["choices"]?[0]?["message"]?["content"]?.GetValue<string>()
                         ?? throw new InvalidOperationException(
                             $"{schemaName} response did not contain message content.");
