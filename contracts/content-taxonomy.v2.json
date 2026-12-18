@@ -1,22 +1,20 @@
 {
-  "version": "2.1",
+  "version": "3.0",
   "note": "The canonical registry of content categories, groups and their stable identifiers. Identifiers are derived, not arbitrary: for category digit C and group index G, categoryID is C0000000-0000-0000-0000-000000000001, groupID is C1000000-0000-0000-0000-<G padded to 12>, and eventID is C1100000-0000-0000-0000-<G padded to 12>. The backend asserts this file matches Processing/ContentTaxonomy.cs, and both mobile clients assert their own group tables match it, so a change in one place fails a check rather than drifting.",
-  "enforced": "Whether the analysis model may emit this label. Unenforced labels remain listed so a scan made before a policy change still resolves. As of 2.1, every non-sexual category (Profanity, Violence, Drugs & Alcohol, Blasphemy, Self-Harm & Suicide) is permanently unenforced: this deployment filters sexual content only. As of 2.2, category 1 itself was narrowed a second time to exactly three enforced labels (Nudity, Explicit/vulgar sex scenes, Sexual violence) at the owner's explicit, permanent request -- Suggestive dialogue, Sexual references, Implied sexual activity, Explicit sexual activity (the old, broader version), Complete sex scenes, and Kissing are no longer enforced, matching the backend's own ContentTaxonomy.EnforcedLabels. Sexual violence (rape / sexual assault) stays enforced, unchanged in definition.",
+  "enforced": "Whether the analysis model may emit this label. Unenforced labels remain listed so a scan made before a policy change still resolves. As of 2.1, every non-sexual category (Profanity, Violence, Drugs & Alcohol, Blasphemy, Self-Harm & Suicide) is permanently unenforced: this deployment filters sexual content only. As of 2.2, category 1 itself was narrowed to exactly three enforced labels (Nudity, Explicit/vulgar sex scenes, Sexual violence). As of 3.0, at the owner's explicit request to stop collapsing genuinely different kinds of content under one switch, category 1 was redesigned into seven real, independently-switchable categories: Nudity (index 3, unchanged), Sexualization (index 10, a genuinely new slot), Sexual Dialogue (index 1, reclaiming the slot sexual_suggestive_dialogue held, broadened to include explicit/crude sexual talk regardless of insult or joke delivery), Sexual References & Humor (index 2, reclaiming sexual_references' slot), Implied Sexual Activity (index 4, reclaiming its own slot, unchanged in substance), Explicit Sexual Acts (index 9, reclaiming sexual_explicit_vulgar_scene's slot -- the direct successor to its graphic/mechanical/depicted-act core now that dialogue and implied material have their own categories), and Sexual Violence & Abuse (index 7, broadened beyond 'ongoing depicted act only' to also cover coercion, harassment, exploitation, trafficking, and threats). Indexes 5, 6, and 8 (sexual_explicit_activity, sexual_complete_scene, sexual_kissing) are retired entirely -- not reused by any of the seven current categories -- and their labels moved to legacyLabels with their identifiers spelled out explicitly, the same as the pre-existing prototype-era legacy labels.",
   "categories": [
     {
       "digit": 1,
       "name": "Sexual Content",
       "categoryID": "10000000-0000-0000-0000-000000000001",
       "groups": [
-        { "index": 1, "label": "sexual_suggestive_dialogue", "name": "Suggestive dialogue", "enforced": false },
-        { "index": 2, "label": "sexual_references", "name": "Sexual references", "enforced": false },
+        { "index": 1, "label": "sexual_dialogue", "name": "Sexual Dialogue", "enforced": true },
+        { "index": 2, "label": "sexual_references_humor", "name": "Sexual References & Humor", "enforced": true },
         { "index": 3, "label": "sexual_nudity", "name": "Nudity", "enforced": true },
-        { "index": 4, "label": "sexual_implied_activity", "name": "Implied sexual activity", "enforced": false },
-        { "index": 5, "label": "sexual_explicit_activity", "name": "Explicit sexual activity", "enforced": false },
-        { "index": 6, "label": "sexual_complete_scene", "name": "Complete sex scenes", "enforced": false },
-        { "index": 7, "label": "sexual_violence", "name": "Sexual violence (rape / sexual assault)", "enforced": true },
-        { "index": 8, "label": "sexual_kissing", "name": "Kissing", "enforced": false },
-        { "index": 9, "label": "sexual_explicit_vulgar_scene", "name": "Explicit / vulgar sex scenes", "enforced": true }
+        { "index": 4, "label": "sexual_implied_activity", "name": "Implied Sexual Activity", "enforced": true },
+        { "index": 7, "label": "sexual_violence", "name": "Sexual Violence & Abuse", "enforced": true },
+        { "index": 9, "label": "sexual_explicit_acts", "name": "Explicit Sexual Acts", "enforced": true },
+        { "index": 10, "label": "sexual_sexualization", "name": "Sexualization", "enforced": true }
       ]
     },
     {
@@ -82,6 +80,34 @@
     { "label": "sexual_implied", "categoryID": "10000000-0000-0000-0000-000000000001", "groupID": "11000000-0000-0000-0000-000000000002", "eventID": "11100000-0000-0000-0000-000000000002" },
     { "label": "profanity", "categoryID": "20000000-0000-0000-0000-000000000001", "groupID": "21000000-0000-0000-0000-000000000001", "eventID": "21100000-0000-0000-0000-000000000001" },
     { "label": "graphic_violence", "categoryID": "30000000-0000-0000-0000-000000000001", "groupID": "31000000-0000-0000-0000-000000000001", "eventID": "31100000-0000-0000-0000-000000000001" },
-    { "label": "self_harm", "categoryID": "40000000-0000-0000-0000-000000000001", "groupID": "41000000-0000-0000-0000-000000000001", "eventID": "41100000-0000-0000-0000-000000000001" }
+    { "label": "self_harm", "categoryID": "40000000-0000-0000-0000-000000000001", "groupID": "41000000-0000-0000-0000-000000000001", "eventID": "41100000-0000-0000-0000-000000000001" },
+    { "label": "profanity_mild", "categoryID": "20000000-0000-0000-0000-000000000001", "groupID": "21000000-0000-0000-0000-000000000001", "eventID": "21100000-0000-0000-0000-000000000001" },
+    { "label": "profanity_strong", "categoryID": "20000000-0000-0000-0000-000000000001", "groupID": "21000000-0000-0000-0000-000000000002", "eventID": "21100000-0000-0000-0000-000000000002" },
+    { "label": "profanity_sexual", "categoryID": "20000000-0000-0000-0000-000000000001", "groupID": "21000000-0000-0000-0000-000000000003", "eventID": "21100000-0000-0000-0000-000000000003" },
+    { "label": "profanity_slur", "categoryID": "20000000-0000-0000-0000-000000000001", "groupID": "21000000-0000-0000-0000-000000000004", "eventID": "21100000-0000-0000-0000-000000000004" },
+    { "label": "violence_mild", "categoryID": "30000000-0000-0000-0000-000000000001", "groupID": "31000000-0000-0000-0000-000000000001", "eventID": "31100000-0000-0000-0000-000000000001" },
+    { "label": "violence_intense", "categoryID": "30000000-0000-0000-0000-000000000001", "groupID": "31000000-0000-0000-0000-000000000002", "eventID": "31100000-0000-0000-0000-000000000002" },
+    { "label": "violence_graphic", "categoryID": "30000000-0000-0000-0000-000000000001", "groupID": "31000000-0000-0000-0000-000000000003", "eventID": "31100000-0000-0000-0000-000000000003" },
+    { "label": "violence_torture", "categoryID": "30000000-0000-0000-0000-000000000001", "groupID": "31000000-0000-0000-0000-000000000004", "eventID": "31100000-0000-0000-0000-000000000004" },
+    { "label": "violence_death", "categoryID": "30000000-0000-0000-0000-000000000001", "groupID": "31000000-0000-0000-0000-000000000005", "eventID": "31100000-0000-0000-0000-000000000005" },
+    { "label": "violence_children", "categoryID": "30000000-0000-0000-0000-000000000001", "groupID": "31000000-0000-0000-0000-000000000006", "eventID": "31100000-0000-0000-0000-000000000006" },
+    { "label": "violence_animals", "categoryID": "30000000-0000-0000-0000-000000000001", "groupID": "31000000-0000-0000-0000-000000000007", "eventID": "31100000-0000-0000-0000-000000000007" },
+    { "label": "substance_alcohol_use", "categoryID": "40000000-0000-0000-0000-000000000001", "groupID": "41000000-0000-0000-0000-000000000001", "eventID": "41100000-0000-0000-0000-000000000001" },
+    { "label": "substance_intoxication", "categoryID": "40000000-0000-0000-0000-000000000001", "groupID": "41000000-0000-0000-0000-000000000002", "eventID": "41100000-0000-0000-0000-000000000002" },
+    { "label": "substance_drug_reference", "categoryID": "40000000-0000-0000-0000-000000000001", "groupID": "41000000-0000-0000-0000-000000000003", "eventID": "41100000-0000-0000-0000-000000000003" },
+    { "label": "substance_drug_use", "categoryID": "40000000-0000-0000-0000-000000000001", "groupID": "41000000-0000-0000-0000-000000000004", "eventID": "41100000-0000-0000-0000-000000000004" },
+    { "label": "substance_abuse_overdose", "categoryID": "40000000-0000-0000-0000-000000000001", "groupID": "41000000-0000-0000-0000-000000000005", "eventID": "41100000-0000-0000-0000-000000000005" },
+    { "label": "blasphemy_religious_profanity", "categoryID": "50000000-0000-0000-0000-000000000001", "groupID": "51000000-0000-0000-0000-000000000001", "eventID": "51100000-0000-0000-0000-000000000001" },
+    { "label": "blasphemy_statement", "categoryID": "50000000-0000-0000-0000-000000000001", "groupID": "51000000-0000-0000-0000-000000000002", "eventID": "51100000-0000-0000-0000-000000000002" },
+    { "label": "self_harm_reference", "categoryID": "60000000-0000-0000-0000-000000000001", "groupID": "61000000-0000-0000-0000-000000000001", "eventID": "61100000-0000-0000-0000-000000000001" },
+    { "label": "self_harm_suicidal_thoughts", "categoryID": "60000000-0000-0000-0000-000000000001", "groupID": "61000000-0000-0000-0000-000000000002", "eventID": "61100000-0000-0000-0000-000000000002" },
+    { "label": "self_harm_suicide_attempt", "categoryID": "60000000-0000-0000-0000-000000000001", "groupID": "61000000-0000-0000-0000-000000000003", "eventID": "61100000-0000-0000-0000-000000000003" },
+    { "label": "self_harm_depiction", "categoryID": "60000000-0000-0000-0000-000000000001", "groupID": "61000000-0000-0000-0000-000000000004", "eventID": "61100000-0000-0000-0000-000000000004" },
+    { "label": "sexual_suggestive_dialogue", "categoryID": "10000000-0000-0000-0000-000000000001", "groupID": "11000000-0000-0000-0000-000000000001", "eventID": "11100000-0000-0000-0000-000000000001" },
+    { "label": "sexual_references", "categoryID": "10000000-0000-0000-0000-000000000001", "groupID": "11000000-0000-0000-0000-000000000002", "eventID": "11100000-0000-0000-0000-000000000002" },
+    { "label": "sexual_explicit_activity", "categoryID": "10000000-0000-0000-0000-000000000001", "groupID": "11000000-0000-0000-0000-000000000005", "eventID": "11100000-0000-0000-0000-000000000005" },
+    { "label": "sexual_complete_scene", "categoryID": "10000000-0000-0000-0000-000000000001", "groupID": "11000000-0000-0000-0000-000000000006", "eventID": "11100000-0000-0000-0000-000000000006" },
+    { "label": "sexual_kissing", "categoryID": "10000000-0000-0000-0000-000000000001", "groupID": "11000000-0000-0000-0000-000000000008", "eventID": "11100000-0000-0000-0000-000000000008" },
+    { "label": "sexual_explicit_vulgar_scene", "categoryID": "10000000-0000-0000-0000-000000000001", "groupID": "11000000-0000-0000-0000-000000000009", "eventID": "11100000-0000-0000-0000-000000000009" }
   ]
 }

@@ -39,7 +39,7 @@ var alcoholMapping = ContentTaxonomy.Mappings["substance_alcohol_use"];
 var intoxicationMapping = ContentTaxonomy.Mappings["substance_intoxication"];
 var drugMapping = ContentTaxonomy.Mappings["substance_drug_use"];
 var graphicViolenceMapping = ContentTaxonomy.Mappings["violence_graphic"];
-var sexualReferenceMapping = ContentTaxonomy.Mappings["sexual_references"];
+var sexualReferenceMapping = ContentTaxonomy.Mappings["sexual_references_humor"];
 var sexualNudityMapping = ContentTaxonomy.Mappings["sexual_nudity"];
 var condensedControls = UserFacingEventPostProcessor.Process([
     new ScanEvent(Guid.NewGuid(), 1, 2, alcoholMapping.CategoryID, alcoholMapping.GroupID,
@@ -80,8 +80,8 @@ Assert(condensedControls.First(item => item.AggregateKey is not null &&
     "A character removes clothing or is described without clothing",
     "Grouped sexual controls did not retain a useful, clean explanation.");
 Assert(OpenAIContentAnalysisProvider.SafeDescriptionForEvent(
-        "sexual_explicit_activity", "A character squeezes a partner's breast.") ==
-    "Characters are described in an intimate encounter",
+        "sexual_explicit_acts", "A character squeezes a partner's breast.") ==
+    "A sexual act is described in explicit detail",
     "Graphic sexual detail reached the user-facing description.");
 Assert(OpenAIContentAnalysisProvider.SafeDescriptionForEvent(
         "violence_graphic", "A severed, bloodied head is displayed.") ==
@@ -591,7 +591,7 @@ Assert(
         Guid.Parse("21100000-0000-0000-0000-000000000001"),
     "Backend taxonomy IDs changed unexpectedly.");
 
-var completeSceneMapping = ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"];
+var completeSceneMapping = ContentTaxonomy.Mappings["sexual_explicit_acts"];
 var joinedSceneEvents = SceneEventPostProcessor.Process(
     [
         new ScanEvent(Guid.NewGuid(), 100, 180, completeSceneMapping.CategoryID,
@@ -1213,16 +1213,16 @@ Assert(abbreviationBetween.Count == 1,
         "description", Quote: "quote", NonconsensualEvidence: nonconsensual);
 
     // The consensual lane never looks at nonconsensualEvidence at all -- an accepted,
-    // sustained candidate finalizes as sexual_explicit_vulgar_scene regardless of that field.
+    // sustained candidate finalizes as sexual_explicit_acts regardless of that field.
     // (Label was sexual_complete_scene before the taxonomy narrowed to three labels; the
     // first-pass lane name "sexual_complete_scene" is unrelated to the finalized label and
     // is kept as-is purely as a historical candidate-routing identifier, not a taxonomy label.)
     var consensualOutcome = OpenAIContentAnalysisProvider.ResolveSceneOutcome(
         "sexual_complete_scene", Decision(true, true, true, nonconsensual: true));
     Assert(
-        consensualOutcome is { Label: "sexual_explicit_vulgar_scene" },
+        consensualOutcome is { Label: "sexual_explicit_acts" },
         "A candidate reviewed under the consensual lane did not finalize as " +
-        "sexual_explicit_vulgar_scene regardless of an incidentally-true nonconsensualEvidence field.");
+        "sexual_explicit_acts regardless of an incidentally-true nonconsensualEvidence field.");
 
     // The sexual_violence lane requires nonconsensualEvidence specifically; without it, an
     // otherwise-accepted candidate must not finalize as sexual_violence.
@@ -1602,7 +1602,7 @@ Assert(retainedSceneEvents.Count == 1,
             "this deployment.");
 
         var sceneEvent = e2eResult.SingleOrDefault(
-            item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"].EventID);
+            item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_acts"].EventID);
         Assert(
             sceneEvent is not null,
             "The end-to-end pipeline did not produce an explicit-scene event for the fixture " +
@@ -1813,10 +1813,10 @@ Assert(retainedSceneEvents.Count == 1,
             "FixtureAnalysisModelClient.RespondToLuna's no-events branch.");
 
         var safetyNetEvent = safetyNetResult.SingleOrDefault(
-            item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"].EventID);
+            item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_acts"].EventID);
         Assert(
             safetyNetEvent is not null,
-            "The keyword safety net did not surface a sexual_explicit_vulgar_scene event for " +
+            "The keyword safety net did not surface a sexual_explicit_acts event for " +
             "a passage Luna's own first pass reported no events for at all.");
         Assert(
             safetyNetModelClient.TerraCallCount >= 1,
@@ -1917,9 +1917,9 @@ Assert(retainedSceneEvents.Count == 1,
 
         Assert(
             noDuplicateResult.Count(
-                item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"].EventID) == 1,
-            $"A passage Luna already covered with its own sexual_explicit_vulgar_scene event " +
-            $"produced {noDuplicateResult.Count(item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"].EventID)} " +
+                item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_acts"].EventID) == 1,
+            $"A passage Luna already covered with its own sexual_explicit_acts event " +
+            $"produced {noDuplicateResult.Count(item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_acts"].EventID)} " +
             "such events after the keyword safety net ran, rather than the original single " +
             "event -- the safety net added a duplicate for a window Luna already covered.");
         Assert(
@@ -1935,13 +1935,13 @@ Assert(retainedSceneEvents.Count == 1,
 }
 
 // Keyword safety net, real-incident regression: a single narrow sexual_nudity word-level hit
-// must NOT suppress the keyword net for a much longer sexual_explicit_vulgar_scene-worthy
+// must NOT suppress the keyword net for a much longer sexual_explicit_acts-worthy
 // passage sitting near it -- the real ACOTAR Part 1 production miss (see
 // AddUncoveredSexualCandidates' own remarks). Luna's fixture answer here is the lone
 // sexual_nudity event alone ("along her breasts", 41-42s); the keyword net must still see
 // the nearby grinding/moaning passage as uncovered (since sexual_nudity is no longer treated
 // as scene-level coverage) and seed a candidate for it, which Terra then confirms as
-// sexual_explicit_vulgar_scene.
+// sexual_explicit_acts.
 {
     var nudityAdjacentRoot = Path.Combine(
         Path.GetTempPath(), $"audiochoice-safety-net-nudity-adjacent-{Guid.NewGuid():N}");
@@ -1968,7 +1968,7 @@ Assert(retainedSceneEvents.Count == 1,
         // uncovered on the fix, and would also have been uncovered (for the wrong reason: the
         // scene not yet being merged into range at all) if the old code accidentally still
         // skipped it in a narrower repro, so the real proof is the assertion below that a
-        // sexual_explicit_vulgar_scene event exists for this fixture at all.
+        // sexual_explicit_acts event exists for this fixture at all.
         // CandidateWindows expands +/-12 SEGMENTS (not seconds) around each matching cue
         // segment, then merges overlapping expanded windows. Without enough filler segments
         // between the nudity cue and the scene cue, their two +/-12-segment windows overlap
@@ -2046,8 +2046,8 @@ Assert(retainedSceneEvents.Count == 1,
             "not exercised; the fixture stopped matching RespondToLuna's lone-nudity branch.");
         Assert(
             nudityAdjacentResult.Any(
-                item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"].EventID),
-            "The keyword safety net did not surface a sexual_explicit_vulgar_scene event for " +
+                item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_acts"].EventID),
+            "The keyword safety net did not surface a sexual_explicit_acts event for " +
             "the grinding/moaning passage sitting near a lone sexual_nudity hit -- the real " +
             "ACOTAR Part 1 production miss this fix exists to close: a narrow sexual_nudity " +
             "word-level event must never be treated as coverage for a much longer scene " +
@@ -2189,7 +2189,7 @@ Assert(retainedSceneEvents.Count == 1,
             laneIsolationSegments, null, CancellationToken.None);
 
         var realSceneEvent = laneIsolationResult.SingleOrDefault(
-            item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"].EventID);
+            item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_acts"].EventID);
         Assert(
             realSceneEvent is not null,
             "A real Luna-confirmed scene disappeared entirely once a keyword-safety-net " +
@@ -2285,11 +2285,11 @@ Assert(retainedSceneEvents.Count == 1,
             $"{solSecondOpinionModelClient.SolCallCount} Sol call(s), expected 2).");
 
         var sceneEvent = solSecondOpinionResult.SingleOrDefault(
-            item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"].EventID);
+            item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_acts"].EventID);
         Assert(
             sceneEvent is not null,
             "Both Sol votes accepted the safety-net candidate (a 2-1 majority over Terra's " +
-            "rejection), but no sexual_explicit_vulgar_scene event was produced -- the " +
+            "rejection), but no sexual_explicit_acts event was produced -- the " +
             "majority vote's override of Terra's rejection did not take effect.");
     }
     finally
@@ -2360,9 +2360,9 @@ Assert(retainedSceneEvents.Count == 1,
 
         Assert(
             !fallbackResult.Any(
-                item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"].EventID),
+                item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_acts"].EventID),
             "A keyword-safety-net candidate Terra and Sol both rejected for the scene bar " +
-            "was still reported as a sexual_explicit_vulgar_scene.");
+            "was still reported as a sexual_explicit_acts.");
         Assert(
             fallbackResult.Count == 0,
             $"A keyword-safety-net candidate Terra and both Sol votes rejected for the " +
@@ -2443,9 +2443,9 @@ Assert(retainedSceneEvents.Count == 1,
             $"{ordinaryRejectionModelClient.SolCallCount} Sol call(s), expected 2).");
         Assert(
             ordinaryRejectionResult.Any(
-                item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"].EventID),
+                item => item.EventID == ContentTaxonomy.Mappings["sexual_explicit_acts"].EventID),
             "Both Sol votes accepted the ordinary candidate (a 2-1 majority over Terra's " +
-            "rejection), but no sexual_explicit_vulgar_scene event was produced -- the " +
+            "rejection), but no sexual_explicit_acts event was produced -- the " +
             "majority vote's override of Terra's rejection did not take effect for a " +
             "non-safety-net candidate.");
     }
@@ -4609,7 +4609,7 @@ sealed class FixtureAnalysisModelClient : IAnalysisModelClient
 
     /// <summary>
     /// Luna's fixed answer: the fixture sexual scene, whichever batch(es) it falls in,
-    /// reported as a single sexual_explicit_vulgar_scene event -- the real three-category
+    /// reported as a single sexual_explicit_acts event -- the real three-category
     /// prompt has no pairing requirement any more (that was old-taxonomy prose; the real
     /// schema's enum no longer even permits a legacy label like sexual_implied_activity or
     /// sexual_complete_scene at all, so a fixture emitting them was simulating a response the
@@ -4656,7 +4656,7 @@ sealed class FixtureAnalysisModelClient : IAnalysisModelClient
         }
         return """
         {"events":[
-          {"label":"sexual_explicit_vulgar_scene","startTime":10,"endTime":30,"confidence":0.8,
+          {"label":"sexual_explicit_acts","startTime":10,"endTime":30,"confidence":0.8,
            "safeDescription":"A sustained intimate encounter","profanityWord":null,
            "quote":"kissed him slowly"}
         ]}
@@ -4750,7 +4750,7 @@ sealed class SolSecondOpinionFixtureModelClient : IAnalysisModelClient
     /// non-safety-net Terra rejection to prove the rejection-escalation rule applies to an
     /// ordinary Luna-proposed candidate too, not only a keyword-safety-net seed) and nothing
     /// at all for the "bit down as she moaned" passage (where only the keyword safety net
-    /// produces a candidate). Single sexual_explicit_vulgar_scene label, not the old
+    /// produces a candidate). Single sexual_explicit_acts label, not the old
     /// implied-activity/complete-scene pairing -- the real three-category schema's enum no
     /// longer permits either legacy label at all.
     /// </summary>
@@ -4760,7 +4760,7 @@ sealed class SolSecondOpinionFixtureModelClient : IAnalysisModelClient
         {
             return """
             {"events":[
-              {"label":"sexual_explicit_vulgar_scene","startTime":10,"endTime":20,"confidence":0.8,
+              {"label":"sexual_explicit_acts","startTime":10,"endTime":20,"confidence":0.8,
                "safeDescription":"A sustained intimate encounter","profanityWord":null,
                "quote":"knowing smile"}
             ]}

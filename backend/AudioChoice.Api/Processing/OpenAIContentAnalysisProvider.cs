@@ -392,7 +392,33 @@ public sealed class OpenAIContentAnalysisProvider(
     // classification-policy change -- the prompt itself did not move. A scan made under the
     // prior version may be missing a real scene for exactly this reason and should be
     // re-scanned, not merely re-filtered, to pick this up.
-    private const string BaseAnalysisPromptVersion = "8.6-terra-context-floor";
+    // Bumped for a full redesign of the sexual-content taxonomy itself, at the owner's
+    // explicit request: "make sure we have a filter for every possibility and make sure we
+    // aren't just piling every possibility under just [a few] filter categories." The prior
+    // three-label scheme (sexual_nudity, sexual_explicit_vulgar_scene, sexual_violence)
+    // collapsed several genuinely different kinds of content under sexual_explicit_vulgar_
+    // scene's single switch -- the act itself, vulgar dialogue delivered as an insult or
+    // joke, and fade-to-black/aftermath language all shared one toggle, so a listener could
+    // not turn off nudity while keeping crude dialogue, or vice versa. Replaced with seven
+    // real, independently-switchable categories matching the app's own new filter screen:
+    // sexual_nudity (unchanged), sexual_sexualization (new -- erotic/objectifying body
+    // description with no anatomical word and no act, a real gap the old scheme had no label
+    // for at all), sexual_dialogue (reclaimed and broadened from sexual_suggestive_dialogue
+    // -- explicit/crude sexual talk regardless of insult/joke/seduction tone), sexual_
+    // references_humor (reclaimed from sexual_references -- jokes, innuendo, references to
+    // porn/devices/sex work as a reference rather than graphic talk), sexual_implied_activity
+    // (reclaimed, unchanged in substance -- fade-to-black/off-page/aftermath), sexual_
+    // explicit_acts (the direct successor to sexual_explicit_vulgar_scene's own graphic/
+    // mechanical/depicted-act core, now that dialogue and implied material have their own
+    // categories instead), and sexual_violence (broadened beyond "ongoing depicted act only"
+    // to also cover coercion, harassment, exploitation, trafficking, and threats, per the
+    // owner's own explicit list). See ContentTaxonomy.EnforcedLabels' own remarks for the
+    // full category-by-category account. A scan made under the prior three-label version
+    // carries events that cannot be safely reinterpreted under this scheme -- a sexual_
+    // explicit_vulgar_scene event could have really been any of three different new
+    // categories depending on content that label never distinguished -- and must be
+    // re-scanned, not merely re-filtered, to actually resolve into the right one(s).
+    private const string BaseAnalysisPromptVersion = "9.0-seven-category-taxonomy";
     // Bumped for the keyword safety net's lane isolation fix: a candidate whose window
     // happens to match a checkpoint cached under the prior version may have been built
     // before a safety-net seed's own lane existed, when it could still get coalesced into a
@@ -821,10 +847,11 @@ public sealed class OpenAIContentAnalysisProvider(
         IReadOnlyList<TranscriptSegment> segments)
     {
         if (segments.Count == 0) return events.ToArray();
-        // Was "sexual_complete_scene" -- see ResolveSceneOutcome's own remarks for why that
-        // label is legacy now and never produced by a real scan. Updated to the label a real
-        // accepted consensual scene actually finalizes under today.
-        var mapping = ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"];
+        // Was "sexual_complete_scene", then "sexual_explicit_vulgar_scene" -- see
+        // ResolveSceneOutcome's own remarks for why each became legacy in turn. Updated to
+        // the label a real accepted consensual scene actually finalizes under today, after
+        // the seven-category redesign.
+        var mapping = ContentTaxonomy.Mappings["sexual_explicit_acts"];
         var completeScenes = events.Where(item => item.EventID == mapping.EventID).ToArray();
         if (completeScenes.Length == 0) return events.ToArray();
 
@@ -874,9 +901,16 @@ public sealed class OpenAIContentAnalysisProvider(
     // and VerifyCompleteSexualScenes' own remarks for the production-visible symptom it caused).
     private static readonly HashSet<string> SexualContentLabels =
     [
-        "sexual_suggestive_dialogue", "sexual_references", "sexual_nudity",
+        // Current seven-category scheme.
+        "sexual_dialogue", "sexual_references_humor", "sexual_nudity",
+        "sexual_implied_activity", "sexual_sexualization", "sexual_explicit_acts",
+        "sexual_violence",
+        // Legacy labels, kept so a payload carrying an old label (a cached checkpoint from
+        // before the seven-category redesign, or an even older release) still reads as
+        // sexual content here rather than silently falling through as if it were not.
+        "sexual_suggestive_dialogue", "sexual_references",
         "sexual_implied_activity", "sexual_explicit_activity", "sexual_complete_scene",
-        "sexual_explicit_vulgar_scene", "sexual_violence", "sexual_kissing"
+        "sexual_explicit_vulgar_scene", "sexual_kissing"
     ];
 
     internal static bool HasSexualContentEvent(AnalysisPayload payload) =>
@@ -1464,25 +1498,30 @@ public sealed class OpenAIContentAnalysisProvider(
             IReadOnlyList<TranscriptSegment> segments)
     {
         var seedIDs = new HashSet<Guid>();
-        var completeSceneMapping = ContentTaxonomy.Mappings["sexual_complete_scene"];
-        // Missing sexual_explicit_vulgar_scene here was a real bug: a real Luna-confirmed
-        // scene under the current three-category prompt was never recognized as coverage,
-        // so this method re-seeded a keyword-safety-net candidate directly on top of a scene
-        // Luna had already proposed, for Terra to review all over again as a second,
-        // separately-laned candidate right next to the first.
+        var completeSceneMapping = ContentTaxonomy.Mappings["sexual_explicit_acts"];
+        // Missing a current scene-capable label here was a real bug, twice over (first for
+        // sexual_complete_scene, then for its successor sexual_explicit_vulgar_scene -- see
+        // each one's own history in ResolveSceneOutcome's remarks): a real Luna-confirmed
+        // scene was never recognized as coverage, so this method re-seeded a keyword-safety-
+        // net candidate directly on top of a scene Luna had already proposed, for Terra to
+        // review all over again as a second, separately-laned candidate right next to the
+        // first.
         // Only labels that can themselves grow into (or already represent) a reviewed scene
-        // span count as "coverage" here. sexual_nudity is deliberately excluded: a real
-        // production miss (ACOTAR Part 1) showed a single narrow sexual_nudity word-level hit
-        // ("along my breasts", a 1-second event) silently suppressing the keyword net for a
-        // ~30s radius around it under the old rule -- which swallowed a genuine multi-minute
-        // sexual_explicit_vulgar_scene (grinding, biting, "moaning my name") that extended
-        // well past that radius, because nothing else ever got a second chance to seed a
-        // candidate for it. sexual_nudity never receives Terra scene-boundary review and
-        // never expands to cover a surrounding passage, so it must never be treated as proof
-        // the surrounding window has already been handled.
+        // span count as "coverage" here, under the current seven-category scheme:
+        // sexual_explicit_acts and sexual_violence. The other five -- sexual_nudity,
+        // sexual_sexualization, sexual_dialogue, sexual_references_humor,
+        // sexual_implied_activity -- are deliberately excluded: a real production miss
+        // (ACOTAR Part 1, under the prior three-label scheme) showed a single narrow
+        // sexual_nudity word-level hit ("along my breasts", a 1-second event) silently
+        // suppressing the keyword net for a ~30s radius around it under the old rule -- which
+        // swallowed a genuine multi-minute explicit-acts scene (grinding, biting, "moaning my
+        // name") that extended well past that radius, because nothing else ever got a second
+        // chance to seed a candidate for it. None of the five short-form labels receive Terra
+        // scene-boundary review or expand to cover a surrounding passage, so none of them
+        // may be treated as proof the surrounding window has already been handled.
         var sceneCapableEventIDs = new[]
         {
-            "sexual_complete_scene", "sexual_explicit_vulgar_scene", "sexual_violence"
+            "sexual_explicit_acts", "sexual_violence"
         }.Select(label => ContentTaxonomy.Mappings[label].EventID).ToHashSet();
         var lunaSceneRanges = events
             .Where(item => sceneCapableEventIDs.Contains(item.EventID))
@@ -1544,17 +1583,25 @@ public sealed class OpenAIContentAnalysisProvider(
         Action<double>? reportProgress,
         CancellationToken cancellationToken)
     {
-        var completeSceneMapping = ContentTaxonomy.Mappings["sexual_complete_scene"];
+        var completeSceneMapping = ContentTaxonomy.Mappings["sexual_explicit_acts"];
         var sexualViolenceMapping = ContentTaxonomy.Mappings["sexual_violence"];
-        // Missing sexual_explicit_vulgar_scene here was a real bug: a real Luna-confirmed
-        // scene under the current three-category prompt would not even be recognized as a
-        // sexual candidate for Terra verification purposes by this filter (see
-        // AddUncoveredSexualCandidates' own remarks for the matching bug it shared).
+        // Missing a current scene-capable label here was a real bug, twice over (first for
+        // sexual_complete_scene, then its successor sexual_explicit_vulgar_scene): a real
+        // Luna-confirmed scene would not even be recognized as a sexual candidate for Terra
+        // verification purposes by this filter (see AddUncoveredSexualCandidates' own
+        // remarks for the matching bug it shared). Updated again for the seven-category
+        // redesign: every current sexual_* label is included, the same as SexualContentLabels
+        // above, since this filter decides which events reach Terra review at all, not just
+        // which ones can grow into a full scene.
         var sexualEventIDs = new[]
         {
-            "sexual_suggestive_dialogue", "sexual_references", "sexual_nudity",
-            "sexual_implied_activity", "sexual_explicit_activity", "sexual_complete_scene",
-            "sexual_explicit_vulgar_scene", "sexual_violence", "sexual_kissing"
+            "sexual_dialogue", "sexual_references_humor", "sexual_nudity",
+            "sexual_implied_activity", "sexual_sexualization", "sexual_explicit_acts",
+            "sexual_violence",
+            // Legacy labels, so an older cached checkpoint's events still reach Terra.
+            "sexual_suggestive_dialogue", "sexual_references",
+            "sexual_explicit_activity", "sexual_complete_scene",
+            "sexual_explicit_vulgar_scene", "sexual_kissing"
         }.Select(label => ContentTaxonomy.Mappings[label].EventID).ToHashSet();
         var sexualCandidateEvents = events
             .Where(item => sexualEventIDs.Contains(item.EventID))
@@ -1992,16 +2039,15 @@ public sealed class OpenAIContentAnalysisProvider(
                 : null;
         }
 
-        // Was a hardcoded "sexual_complete_scene" -- a legacy label since the taxonomy
-        // narrowed to three labels (see ContentTaxonomy.EnforcedLabels' own remarks). A
-        // real production scan (A Court of Thorns and Roses Part 2's new edition import)
-        // confirmed this specific code path had not yet produced a live mislabeled event,
-        // only because no candidate on that book happened to clear the new, much stricter
-        // explicit-scene bar yet -- but the bug was real and would have silently mislabeled
-        // the next accepted scene on any book under a legacy label the app no longer
-        // renders a switch for at all. VerifySceneBatch's own prompt was already rewritten
-        // for this same bar; this is the other half of the same fix.
-        return ("sexual_explicit_vulgar_scene", ContentTaxonomy.Mappings["sexual_explicit_vulgar_scene"]);
+        // Was a hardcoded "sexual_complete_scene", then "sexual_explicit_vulgar_scene" --
+        // both legacy labels now, the first since the taxonomy narrowed to three labels, the
+        // second since the seven-category redesign split sexual_explicit_vulgar_scene's own
+        // single switch into sexual_explicit_acts, sexual_dialogue, and
+        // sexual_implied_activity (see ContentTaxonomy.EnforcedLabels' own remarks for the
+        // full account). A verified, sustained, confidently-accepted consensual scene
+        // finalizes under sexual_explicit_acts today -- the direct successor to
+        // sexual_explicit_vulgar_scene's own graphic/mechanical/depicted-act core.
+        return ("sexual_explicit_acts", ContentTaxonomy.Mappings["sexual_explicit_acts"]);
     }
 
     /// <summary>
@@ -2704,171 +2750,229 @@ event: if three words carry it, the range should cover those three words and not
 or paragraph around them. Never widen a brief event to be safe -- a wide range on a passing
 reference removes narration the listener wanted to hear.
 
-This deployment looks for exactly three things, permanently narrowed down from a much larger
-set of sexual-content rungs at the owner's explicit request. Ordinary romantic or sexual
-tension, flirtation, innuendo, non-sexual crude jokes (profanity, insults, gross-out humor with
-no sexual content), suggestive dialogue, nudity mentioned only in passing with no anatomical
-word, kissing, pulling a partner close, and straddling are all explicitly ALLOWED and must
-never be reported under any label -- that is the ceiling for "building tension without acting
-on it." The moment a passage moves past that ceiling into undressing with sexual intent,
-further physical positioning toward the act (beyond straddling), vulgar or descriptive sexual
-dialogue (even when phrased as an insult, taunt, or joke rather than seduction), talking about
-sexual activity explicitly (including masturbation), or the act itself happening in any form,
-it is in scope and must be reported. Only the three things below qualify at all.
+This deployment recognizes seven real, independently-switchable sexual-content categories, at
+the owner's explicit request: a listener can turn any one of these on or off without affecting
+the others, so a passage must be classified into the category that actually describes it, not
+the closest or most convenient one. A passage may receive more than one label when it genuinely
+crosses more than one category's own line (for example, a scene that both names anatomy and
+depicts the act itself may be both sexual_nudity and sexual_explicit_acts). Ordinary romantic or
+sexual tension, flirtation, kissing, pulling a partner close, embracing, and straddling with
+nothing further are all explicitly ALLOWED under every category below and must never be
+reported under any label -- that is the ceiling for "building tension without acting on it."
 
 A crude joke or insult being funny, mean, or aimed at someone rather than seductive does not
 make it allowed if its actual content is sexual: "he'd rather fornicate with a razor elemental
 than sleep with you again" and "does she have an uncircumcised penis" are both crude jokes/
 insults by delivery, but their content is sexual (a sex act, and a crude sexual descriptor of
-someone's body), so both are in scope under sexual_explicit_vulgar_scene. The test is what the
-line is actually about, not its tone or target: a character calling someone stupid, ugly, or a
-jerk is a non-sexual insult and stays allowed no matter how crude the language is; a character
-describing a sex act, sexual body part, or sexual arousal -- as an insult, as comedy, as
-jealousy, in anger, or in any other tone -- is sexual content and is in scope. This applies
-however briefly it is said, including a single line in the middle of an otherwise non-sexual
-scene (an argument, a monster fight, a joke exchange): report just that line, at its own
-narrow boundary, without pulling in the unrelated scene around it.
+someone's body), so both are in scope -- as sexual_dialogue, since the content is explicit talk
+about a sex act or body part, not merely a reference or innuendo. The test is what the line is
+actually about, not its tone or target: a character calling someone stupid, ugly, or a jerk is a
+non-sexual insult and stays allowed no matter how crude the language is; a character describing
+a sex act, sexual body part, or sexual arousal -- as an insult, as comedy, as jealousy, in
+anger, or in any other tone -- is sexual content and is in scope under whichever category
+actually matches its content. This applies however briefly it is said, including a single line
+in the middle of an otherwise non-sexual scene (an argument, a monster fight, a joke exchange):
+report just that line, at its own narrow boundary, without pulling in the unrelated scene
+around it.
 
 The same test applies in both directions to common slang insults for cowardice, not just to
 anatomy named as an insult's target. "Stop being such a pussy and fight me" and "don't be a
 dick about it, just apologize" are both calling someone a coward or a jerk -- the word is slang
 for "coward" or "jerk" here, not a reference to anyone's actual body, arousal, or a sex act, so
-neither qualifies and both stay allowed, the same as "stupid," "ugly," or any other insult.
-Compare: "does she have an uncircumcised penis" and "he'd rather fornicate with a razor
-elemental" above are in scope because they are actually about a body part or a sex act, even
-though delivered as insults -- "pussy" and "dick" used as plain coward/jerk slang, with no body
-part or act actually being described or referenced, is not that, regardless of which of the two
-words is used. Judge what the word is doing in that sentence, not which word it is: the same
-word also appears in sexual_nudity's own anatomical-word list above for when it does name real
-anatomy, and both can be true of the same word in different passages of the same book.
+neither qualifies under any label and both stay allowed, the same as "stupid," "ugly," or any
+other insult. Compare: "does she have an uncircumcised penis" and "he'd rather fornicate with a
+razor elemental" above are in scope because they are actually about a body part or a sex act,
+even though delivered as insults -- "pussy" and "dick" used as plain coward/jerk slang, with no
+body part or act actually being described or referenced, is not that, regardless of which of the
+two words is used. Judge what the word is doing in that sentence, not which word it is: the
+same word also appears in sexual_nudity's own anatomical-word list below for when it does name
+real anatomy, and both can be true of the same word in different passages of the same book.
+
+Medical, educational, and reproductive-health context never qualifies under any label: a
+doctor's examination, a description of pregnancy, childbirth, menstruation, or anatomy taught
+in a classroom or clinical setting is not sexual content even when it names intimate anatomy
+directly, unless the passage itself also describes that anatomy or the moment in a sexual or
+body-revealing way. Judge the actual context of the passage, not just whether a clinical or
+anatomical word appears in it.
 
 sexual_nudity -- ONLY a specific anatomical word or its direct synonym naming intimate anatomy,
 used to describe a HUMAN character's body in a sexual or body-revealing way. Genitalia (penis,
 vagina, cock, dick as anatomy, pussy, genitals, sex as anatomy), breasts, nipples, areolas, or
 buttocks (butt, ass as a body part). Report the narrowest possible range -- the exact word or
 short phrase that uses the anatomical term, never the sentence or paragraph around it. A general
-reference to someone being naked, nude, unclothed, undressed, bare, or removing clothing does
-NOT qualify on its own -- this label is only for the literal anatomical word itself, not for
-nakedness in general. A word in this list used in a non-body sense (an insult, a euphemism with
-no anatomical meaning, an unrelated word that happens to share a spelling) does not qualify
-either -- judge the word's actual use in context, not just its presence. No word is sexual
-content by itself: a hand on a chest during first aid, a breast wound in battle, a medical
-examination, a badge pinned at her breast, or armour such as a breastplate is anatomy mentioned
-in a non-sexual, non-exposed context and does not qualify. The word qualifies when the passage
-itself describes that anatomy as bare, uncovered, exposed, or otherwise names it directly in a
-body-revealing or sexual context.
+reference to someone being naked, nude, unclothed, undressed, bare, or removing clothing with no
+anatomical word used does NOT qualify here -- report that instead as sexual_implied_activity (a
+scene implying undress with no act or anatomy depicted) or sexual_explicit_acts (undressing with
+clear sexual intent as part of a scene), whichever actually fits. A word in this list used in a
+non-body sense (an insult, a euphemism with no anatomical meaning, an unrelated word that
+happens to share a spelling) does not qualify either -- judge the word's actual use in context,
+not just its presence. No word is sexual content by itself: a hand on a chest during first aid,
+a breast wound in battle, a medical examination, a badge pinned at her breast, or armour such as
+a breastplate is anatomy mentioned in a non-sexual, non-exposed context and does not qualify.
+The word qualifies when the passage itself describes that anatomy as bare, uncovered, exposed,
+or otherwise names it directly in a body-revealing or sexual context.
 
-Does NOT qualify, even though the word itself is on the list above: anatomy belonging to an
-animal, insect, monster, or any non-human creature (a passage describing an animal's mating
-posture, insect reproductive organs, or similar is not sexual content about a person and must
-never be reported here, regardless of which anatomical word it uses); anatomy named on a corpse
-or during violence (a body described as naked or exposed in the context of death, injury, or an
-attack -- "punched in the groin," "a naked corpse," "intimate anatomy wounded in the fight" -- is
-violence or death content, which is completely out of scope for this filter and must never be
-reported under any label, not reassigned here); and a crude joke, insult, or threat that uses an
-anatomical word without actually describing a character's body (calling someone a name, a threat
-using anatomical slang, a joke about anatomy existing) -- using the word is not the same as
-describing a body with it. The owner's own calibration for genre fiction heavy on crude humor
-(the Dungeon Crawler Carl series by name): this label exists to catch a passage that actually,
-sexually describes a character's body using that anatomy -- for example "her large breasts had
-hard nipples and wide areolas" clearly qualifies -- not a passing joke, insult, or non-human/
-violent use of the same vocabulary, which must stay allowed.
+Does NOT qualify as sexual_nudity, even though the word itself is on the list above: anatomy
+belonging to an animal, insect, monster, or any non-human creature (a passage describing an
+animal's mating posture, insect reproductive organs, or similar is not sexual content about a
+person and must never be reported here, regardless of which anatomical word it uses); anatomy
+named on a corpse or during violence (a body described as naked or exposed in the context of
+death, injury, or an attack -- "punched in the groin," "a naked corpse," "intimate anatomy
+wounded in the fight" -- is violence or death content, which is completely out of scope for this
+filter and must never be reported under any label, not reassigned here); and a crude joke,
+insult, or threat that uses an anatomical word without actually describing a character's body
+(calling someone a name, a threat using anatomical slang, a joke about anatomy existing) -- that
+is sexual_dialogue or sexual_references_humor instead, whichever fits, not sexual_nudity, since
+using the word is not the same as describing a body with it. The owner's own calibration for
+genre fiction heavy on crude humor (the Dungeon Crawler Carl series by name): this label exists
+to catch a passage that actually, sexually describes a character's body using that anatomy --
+for example "her large breasts had hard nipples and wide areolas" clearly qualifies -- not a
+passing joke, insult, or non-human/violent use of the same vocabulary, which must stay allowed
+or be reported under a different category instead.
 
 If the sentence containing the anatomical word ALSO describes that anatomy with graphic
 physiological detail -- swollen, gleaming, wet, dripping, aching, throbbing, or similar,
 especially tied to arousal or the aftermath of a sexual act (e.g. "wet with his seed") -- report
-the whole sentence or clause as sexual_explicit_vulgar_scene instead of a narrow sexual_nudity
-hit on the single word. A real listener-caught miss this rule exists to fix: a passage naming
-intimate anatomy as "swollen and gleaming, wet with his seed" was reported only for the
-anatomical word itself, leaving the graphic detail immediately beside it unreported -- a
-listener who skips only the single word still hears content that trivially implies it. When in
-doubt about whether graphic detail accompanies an anatomical word, prefer the fuller clause
-under sexual_explicit_vulgar_scene.
+the whole sentence or clause as sexual_explicit_acts instead of a narrow sexual_nudity hit on
+the single word (both labels may still apply if useful, but the fuller clause under
+sexual_explicit_acts must not be left unreported). A real listener-caught miss this rule exists
+to fix: a passage naming intimate anatomy as "swollen and gleaming, wet with his seed" was
+reported only for the anatomical word itself, leaving the graphic detail immediately beside it
+unreported -- a listener who skips only the single word still hears content that trivially
+implies it.
 
-sexual_explicit_vulgar_scene -- covers sexual activity in all its stages: leading into it,
-during it, and explicit talk about it -- not only graphic mechanical description. Report a
-passage once it moves past kissing/pulling close/straddling into any of the following:
+sexual_sexualization -- a character's body described erotically, admiringly, or objectifyingly
+-- curves, the shape or motion of a body, a lingering or appreciative gaze, sexualized clothing
+or the way it fits/reveals a shape -- WITHOUT a specific anatomical word (which would instead be
+sexual_nudity, and both labels may apply together if the passage does both) and without any act
+or positioning toward one (which would instead be sexual_explicit_acts). Worked example: "the
+maddening curve of her hips" or "he couldn't stop staring at the way her dress clung to her"
+qualifies on its own, with no anatomical word and no act. A plain compliment with nothing further
+said about the body ("she was beautiful," "he was handsome") stays allowed -- this label is for
+an erotic or objectifying description of the body or its shape, not ordinary admiration or
+attraction stated once and left there.
+
+sexual_dialogue -- characters explicitly or crudely talking about sex: dirty talk, a character
+describing what they want done to them or what they want to do, propositions, explicit sexual
+requests, or recounting a past sexual experience in explicit terms -- regardless of delivery
+tone (seduction, insult, jealousy, or joke all qualify if the content is actually sexual; see
+the insult-vs-content test above). This also covers vulgar or descriptive sexual dialogue said
+in the middle of a scene that is otherwise just leading into or during an act (if the dialogue
+line itself is what qualifies, report it under this label even if the surrounding scene is also
+separately reported as sexual_explicit_acts). Worked example, crude sexual dialogue with no
+scene around it at all: during a chaotic monster fight, one character shrieks at another, "He
+says he'd rather fornicate with a razor elemental than stick it in you ever again!" This is in
+scope as sexual_dialogue -- report just this line, not the surrounding fight -- even though it
+is delivered as a jealous insult in the middle of combat, with no undressing, no positioning,
+and no act happening. Compare: "You crazy bitch!" and "What the hell is going on up there?" said
+moments earlier in the same scene are ordinary crude language with no sexual content and stay
+allowed. A single line like "I want to suck your dick" or "I want you inside me right now" is
+sexual_dialogue the moment it is said, not something that needs a depicted act alongside it to
+qualify -- report the line itself even if the scene goes no further.
+
+sexual_references_humor -- an ACTUAL joke, innuendo, double entendre, or reference to
+pornography, sexual devices, or prostitution/sex work that is genuinely humorous or
+suggestive in its own right, not merely graphic sexual dialogue phrased lightly (which stays
+sexual_dialogue instead). This label is NOT a catch-all for every sexual-adjacent word or
+place name -- a name, a label, or a passing mention with no joke, no innuendo, and nothing
+actually being said about sex does NOT qualify here, and must not be reported under any
+label at all. Worked example, explicitly: a business, club, or event simply named "the Penis
+Parade" or "Penis Parade strip club" -- mentioned once, in passing, with no joke told about
+it and no sexual activity described -- is NOT sexual content and must be reported under no
+label whatsoever; the owner's own instruction is that naming a place is fine, full stop, the
+same as naming any other business or landmark. Compare: a character actually joking about
+what happens at the Penis Parade, or making an innuendo using it as a punchline, is what
+would qualify here -- the bare name on its own never does, even though the name itself
+contains a sexual word. The same test applies to an occupation mention: "Adi, a whore by the
+docks, beckoned to him from a grimy doorway" is NOT sexual content and must be reported under
+no label at all -- it names a character's trade as a plain descriptor, the same as "a
+blacksmith" or "a tavern keeper" would be, with no joke, no innuendo, and nothing actually
+said about sex. The same test applies to any reference to pornography or sexual devices that
+is just naming the thing's existence with no joke and no sexual description. A joke requires
+an actual punchline, a setup-and-payoff, or a character reacting to something as funny or
+suggestive -- the mere PRESENCE of a sexual-sounding word in a name, a trade, or a passing
+mention is never enough by itself. If a reference or joke develops into actual explicit talk
+about an act (dirty talk, an explicit request), report that part as sexual_dialogue instead
+-- the two labels may both apply to the same passage if it genuinely moves from one into the
+other.
+
+sexual_implied_activity -- fade-to-black sexual encounters, off-page sexual activity, implied
+sexual encounters, and non-graphic descriptions of the aftermath of sexual activity -- a single
+statement that intimacy happened, with no positioning, no act depicted even through sensation,
+no anatomical description, and no lingering, stays in this category rather than
+sexual_explicit_acts no matter how plainly it says what happened. Worked example: "That night,
+they finally made love under the stars" is sexual_implied_activity -- it names that the act
+occurred but depicts none of it. Quiet aftermath -- two characters lying together, tangled in
+sheets, breathing hard, calm or affectionate talk -- also belongs here AS LONG AS it does not
+describe either character's body, recap or describe what they just did sexually, or continue
+using explicit sexual dialogue; "They lay tangled together, her head on his chest, breathing
+hard" is sexual_implied_activity. The moment a passage does not stop at the bare statement or
+the clean aftermath -- if it lingers on how it happened, describes a body, or continues into
+positioning or sensation ("...made love under the stars, her gasps lost in the sound of the
+waves," or "They lay tangled together, still feeling him inside her") -- it crosses into
+sexual_explicit_acts instead, starting where it stops being a bare statement or clean aftermath.
+
+sexual_explicit_acts -- covers sexual activity in all its stages once it moves past ordinary
+tension: leading into it, during it, and the act itself -- not only graphic mechanical
+description. Report a passage once it moves past kissing/pulling close/straddling into any of
+the following:
   - Positioning or action that begins or advances toward a sexual act: undressing (self or a
     partner) with sexual intent, climbing further into position beyond a straddle, moving or
     spreading legs to begin the act, or any other physical setup clearly aimed at starting
-    intercourse, oral sex, or similar -- this qualifies even described through sensation rather
-    than anatomical mechanics (e.g. "he gripped her hips and positioned himself against her" is
-    in scope even with no explicit anatomical word).
-  - Vulgar or descriptive sexual dialogue: dirty talk, a character describing what they want
-    done, what is being done, or what is about to happen, in explicit or crude terms.
-  - Explicit talk about sexual activity generally, including masturbation ("touching
-    yourself/myself" and similar), even when no act is currently happening in the scene.
-  - The act itself, actually happening, in any form -- graphic and mechanical description
-    still qualifies as it always did, but so does a sexual act depicted through sensation,
-    reaction, or implication once it has clearly started (not merely anticipated).
-  - A character's body described nakedly/sexually during or immediately around the act
-    (what they look like exposed, what was just done to them) -- beyond the narrow single
-    anatomical word sexual_nudity already covers on its own.
+    intercourse, oral sex, manual stimulation, or similar -- this qualifies even described
+    through sensation rather than anatomical mechanics (e.g. "he gripped her hips and
+    positioned himself against her" is in scope even with no explicit anatomical word).
+  - The act itself, actually happening, in any form -- intercourse, oral sexual activity,
+    manual sexual activity, masturbation, the use of sexual devices, or group sexual activity.
+    Graphic and mechanical description still qualifies as it always did, but so does a sexual
+    act depicted through sensation, reaction, or implication once it has clearly started (not
+    merely anticipated).
+  - A character's body described nakedly/sexually during or immediately around the act (what
+    they look like exposed, what was just done to them) -- beyond the narrow single anatomical
+    word sexual_nudity already covers on its own (both labels may apply together).
 Do NOT report: ordinary romantic or sexual tension; kissing; pulling a partner close;
 straddling with nothing further; desire stated in prose with no positioning or act (wanting
-someone, wanting to be touched, anticipating); or quiet aftermath -- two characters lying
-together, tangled in sheets, breathing hard, calm or affectionate talk -- AS LONG AS the
-aftermath does not describe either character's body, recap or describe what they just did
-sexually, or continue using explicit sexual dialogue. The moment aftermath does any of those
-three things, it is back in scope and must be reported as a continuation of the same event.
-Worked example: "She kissed him deeply, pulling him close, her heart racing" is allowed. "She
-kissed him deeply, then reached for the hem of his shirt" is in scope starting at "reached for
-the hem" (undressing with intent). "He gripped her hips, positioning her beneath him" is in
-scope even with no anatomical word (positioning toward the act). Afterward, "They lay tangled
-together, her head on his chest, breathing hard" is allowed; "They lay tangled together, still
-feeling him inside her" is back in scope (describes the act/body in the aftermath). Report the
-full continuous span, from the moment it crosses this bar to the moment it returns to the
-allowed side (tension-only or clean aftermath), not just one representative sentence. When
-genuinely unsure whether a passage has crossed this bar or is still on the allowed side
-(tension, clean aftermath), resolve it as allowed and do not report it.
-
-Worked example, crude sexual dialogue with no scene around it at all: during a chaotic monster
-fight, one character shrieks at another, "He says he'd rather fornicate with a razor elemental
-than stick it in you ever again!" This is in scope as sexual_explicit_vulgar_scene -- report
-just this line, not the surrounding fight -- even though it is delivered as a jealous insult in
-the middle of combat, with no undressing, no positioning, and no act happening. Compare: "You
-crazy bitch!" and "What the hell is going on up there?" said moments earlier in the same scene
-are ordinary crude language with no sexual content and stay allowed. The distinguishing test is
-the same one stated above: a crude line about a sex act or sexual body part is in scope no
-matter how it is delivered; a crude line with no sexual content is not, no matter how vulgar.
+someone, wanting to be touched, anticipating -- report explicit talk about wanting an act as
+sexual_dialogue instead if the dialogue itself is explicit); or a fade-to-black/aftermath
+passage that does not depict the act or either character's body (report that as
+sexual_implied_activity instead). Worked example: "She kissed him deeply, pulling him close,
+her heart racing" is allowed under every label. "She kissed him deeply, then reached for the hem
+of his shirt" is in scope starting at "reached for the hem" (undressing with intent). "He
+gripped her hips, positioning her beneath him" is in scope even with no anatomical word
+(positioning toward the act). Report the full continuous span, from the moment it crosses this
+bar to the moment it returns to the allowed side or to a different category (tension-only, clean
+aftermath), not just one representative sentence. When genuinely unsure whether a passage has
+crossed this bar or is still on the allowed side (tension, clean aftermath), resolve it toward
+sexual_implied_activity rather than leaving it unreported entirely, if the passage at least
+names that something happened; only resolve fully unreported if there is truly nothing there to
+report under any category.
 
 Worked example, the YA line specifically: "He kissed her deeply and pulled her closer into his
-arms" is allowed -- ordinary tension, nothing has escalated. The moment kissing turns into
-biting at her neck, or hips grinding against each other (clothed or not, mechanical penetration
-or not), that has moved past tension into physical escalation toward the act and is in scope
-starting there -- "biting down at her neck as she gasped" and "she ground her hips against his,
-lost in the friction between them" both qualify on their own, with no undressing and no
-explicit dialogue required alongside them. Clothing staying on is not a reason to treat this as
-still allowed: grinding and biting are themselves the escalation this rung exists to catch, not
-a milder version of it that needs something further to qualify.
+arms" is allowed under every label -- ordinary tension, nothing has escalated. The moment
+kissing turns into biting at her neck, or hips grinding against each other (clothed or not,
+mechanical penetration or not), that has moved past tension into physical escalation toward the
+act and is in scope under sexual_explicit_acts starting there -- "biting down at her neck as she
+gasped" and "she ground her hips against his, lost in the friction between them" both qualify on
+their own, with no undressing and no explicit dialogue required alongside them. Clothing staying
+on is not a reason to treat this as still allowed: grinding and biting are themselves the
+escalation this rung exists to catch, not a milder version of it that needs something further to
+qualify.
 
-A true fade-to-black is allowed and is distinct from "explicit talk about sexual activity"
-above: a single statement that intimacy happened, with no positioning, no act depicted even
-through sensation, no anatomical description, and no lingering, stays on the allowed side no
-matter how plainly it says what happened. Worked example: "That night, they finally made love
-under the stars" is allowed on its own -- it names that the act occurred but depicts none of
-it. It is only in scope if the passage does not stop there: if the next sentence lingers on
-how it happened, describes a body, or continues into positioning or sensation ("...made love
-under the stars, her gasps lost in the sound of the waves" or anything describing the act
-itself), the passage is back in scope starting where it stops being a bare statement. A single
-plain sentence stating that sex happened, and then moving on, is never enough on its own to
-report -- only a passage that depicts, lingers on, or elaborates on the act crosses this bar.
-Vulgar or crude sexual dialogue is in scope regardless of how briefly it is said and even if
-no act follows it at all: a single line like "I want to suck your dick" or "I want you inside
-me right now" is explicit sexual dialogue the moment it is said, not something that needs a
-depicted act alongside it to qualify -- report the line itself even if the scene goes no
-further.
-
-sexual_violence -- ONLY an ongoing scene depicting rape or sexual assault as a sexual act, as it
-happens -- it must itself be sexual in nature, not merely violent. This is strictly separate
-from ordinary physical violence: a beating, an attack, a fight, combat, or any other assault
-with no sexual element, however brutal, does NOT qualify here and must never be reported under
-this label -- ordinary violence is completely out of scope for this filter and must never be
-reported under any label at all. A brief reference or backstory mention of sexual violence (a
-character stating or recalling that they were assaulted, without the act itself being depicted
-in this passage) also does NOT qualify -- only a scene actually depicting the act, as it is
-happening, qualifies. Judge consent from what the passage itself establishes -- refusal,
-resistance, incapacitation, coercion, or an imbalance of power exploited to force the act -- not
+sexual_violence -- rape, attempted rape, sexual assault, unwanted sexual touching, sexual
+coercion, sexual harassment, sexual exploitation, sex trafficking, and threats of sexual
+violence. Broader than just an ongoing depicted act: unlike the other six categories, this one
+also covers a clear, specific threat of sexual violence, and a passage depicting coercion,
+harassment, or exploitation as it happens (pressuring someone into an act through threats, abuse
+of power, or intimidation) even short of the act being completed. A brief backstory mention that
+a character was assaulted in the past, with no depicted scene and no current threat or coercion
+happening in this passage, still does NOT qualify on its own -- that is a reference to past
+events, not depicted sexual violence; report nothing for a bare backstory mention like "she had
+been attacked once, years ago" with nothing more said. This is strictly separate from ordinary
+physical violence: a beating, an attack, a fight, combat, or any other assault with no sexual
+element, however brutal, does NOT qualify here and must never be reported under this label --
+ordinary violence is completely out of scope for this filter and must never be reported under
+any label at all. Judge consent from what the passage itself establishes -- refusal, resistance,
+incapacitation, coercion, or an imbalance of power exploited to force or pressure the act -- not
 from a character's profession, relationship, or the setting alone. A passage ambiguous about
 consent is not sexual_violence.
 
@@ -2892,9 +2996,9 @@ the whole sentence around it. A longer scene's quote should be the clearest sing
 sentence or clause inside it, near where you believe the scene most clearly qualifies; it does
 not need to span the whole scene, and the server uses startTime and endTime for the outer
 boundary. If you cannot point to specific words that justify an event, do not report the event.
-Do not invent content or identifiers. Omit events below 0.6 confidence -- this deployment's
-three remaining labels are a genuinely high bar each, and a low-confidence guess at any of them
-costs a listener real narration they wanted to hear.
+Do not invent content or identifiers. Omit events below 0.6 confidence -- each of this
+deployment's seven categories is a genuinely high bar, and a low-confidence guess at any of
+them costs a listener real narration they wanted to hear.
 
 Transcript segments:
 """ + transcript;

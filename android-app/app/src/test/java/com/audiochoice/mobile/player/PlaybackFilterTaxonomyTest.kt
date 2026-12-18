@@ -12,9 +12,8 @@ class PlaybackFilterTaxonomyTest {
     // PlaybackFilterTaxonomy.available() has no definition for their groupIDs any more --
     // that is the intended outcome, not something to keep testing for the old behavior.
 
-    // Updated for the three-label taxonomy: groups 1/2/4/5/6/8 (the six legacy sub-labels)
-    // no longer have a definition at all, so this now exercises the real remaining pair
-    // (Nudity, group 3; Explicit/vulgar scenes, group 9) sharing one aggregateKey instead.
+    // Updated for the seven-category taxonomy: exercises two of the seven real categories
+    // (Nudity, group 3; Explicit Sexual Acts, group 9) sharing one aggregateKey.
     @Test
     fun oneAggregateAcrossSexualSubgroupsIsOneControl() {
         val events = listOf(
@@ -26,10 +25,11 @@ class PlaybackFilterTaxonomyTest {
     }
 
     // Real production case (originally found against the old "Complete sex scenes" label,
-    // group 6 -- now sexual_explicit_vulgar_scene, group 9, after the taxonomy was narrowed
-    // to three labels): a 124-second, 0.95-confidence explicit-scene event shared an
-    // aggregateKey with four much shorter Nudity events from the same passage. Picking the
-    // first chronological subgroup for the whole aggregate picked the lesser label, and the
+    // group 6, then against sexual_explicit_vulgar_scene, group 9, under the three-label
+    // taxonomy -- now sexual_explicit_acts, same group 9, under the seven-category
+    // taxonomy): a 124-second, 0.95-confidence explicit-scene event shared an aggregateKey
+    // with four much shorter Nudity events from the same passage. Picking the first
+    // chronological subgroup for the whole aggregate picked the lesser label, and the
     // listener never saw the explicit-scene control for that passage at all. A listener must
     // always be able to find and turn off the explicit-scene control for a passage,
     // regardless of how many lesser labels happen to overlap it.
@@ -48,7 +48,7 @@ class PlaybackFilterTaxonomyTest {
         val parents = PlaybackFilterTaxonomy.available(events)
         val childLabels = parents.flatMap { it.children }.map { it.label }
 
-        assertEquals(listOf("Explicit / vulgar sex scenes"), childLabels)
+        assertEquals(listOf("Explicit Sexual Acts"), childLabels)
     }
 
     // Sexual violence (groupID 000...007) gets the same protection as the explicit-scene
@@ -65,7 +65,7 @@ class PlaybackFilterTaxonomyTest {
         val parents = PlaybackFilterTaxonomy.available(events)
         val childLabels = parents.flatMap { it.children }.map { it.label }
 
-        assertEquals(listOf("Sexual violence (rape / sexual assault)"), childLabels)
+        assertEquals(listOf("Sexual Violence & Abuse"), childLabels)
     }
 
     private fun sexualEvent(id: String, startTime: Double, groupID: String, aggregateKey: String) =

@@ -10,25 +10,51 @@ public static class ContentTaxonomy
     public static readonly IReadOnlyDictionary<string, TaxonomyMapping> Mappings =
         new Dictionary<string, TaxonomyMapping>(StringComparer.Ordinal)
         {
+            // Seven real, independently-switchable categories, replacing the three-label
+            // scheme that had collapsed several genuinely different kinds of content under
+            // one switch (most visibly sexual_explicit_vulgar_scene, which covered the act
+            // itself, vulgar dialogue delivered as an insult or joke, and fade-to-black/
+            // aftermath language all under a single toggle). Reuses this scheme's existing
+            // group slots where the old concept is a close match to the new one (dialogue
+            // reclaims slot 1, references/humor reclaims slot 2, nudity keeps slot 3,
+            // implied activity keeps slot 4, violence keeps slot 7), adds slot 10 for
+            // sexualization (erotic/objectifying body description with no anatomical word
+            // and no act -- a real gap in the old scheme, which had no label for this at
+            // all), and keeps explicit acts on slot 9 since that is the direct successor to
+            // sexual_explicit_vulgar_scene's own graphic/mechanical/depicted-act core, now
+            // with the dialogue and implied/aftermath material that used to share that
+            // single label split out into their own categories instead.
+            ["sexual_dialogue"] = Map(1, 1),
+            ["sexual_references_humor"] = Map(1, 2),
+            // Legacy aliases for the two reclaimed slots above: an old sexual_suggestive_
+            // dialogue or sexual_references event already stored in the database carries
+            // these exact same group-1/group-2 GUIDs (that is what "reclaiming the slot"
+            // means), so looking either legacy label up by name must resolve to the
+            // identical mapping sexual_dialogue/sexual_references_humor now use, not throw.
             ["sexual_suggestive_dialogue"] = Map(1, 1),
             ["sexual_references"] = Map(1, 2),
             ["sexual_nudity"] = Map(1, 3),
             ["sexual_implied_activity"] = Map(1, 4),
+            ["sexual_sexualization"] = Map(1, 10),
+            ["sexual_violence"] = Map(1, 7),
+            ["sexual_explicit_acts"] = Map(1, 9),
+            // Legacy alias for the reclaimed group-9 slot: an old sexual_explicit_vulgar_
+            // scene event already stored in the database carries this exact same GUID (that
+            // is what "the direct successor, on the same slot" means -- see this Mappings
+            // dictionary's own opening remarks), so looking that legacy label up by name
+            // must resolve to the identical mapping sexual_explicit_acts now uses, not throw.
+            ["sexual_explicit_vulgar_scene"] = Map(1, 9),
+
+            // Legacy sexual_* groups, kept resolvable (never emitted again) so an old scan's
+            // events under these still resolve to a real TaxonomyMapping rather than
+            // throwing. Groups 5, 6, and 8 are not reused by any of the seven current
+            // categories above -- only 1, 2, 3, 4, 7, 9 were reclaimed, and 10 is the one
+            // genuinely new slot -- so these three keep their original group numbers rather
+            // than colliding with a live label's GUID.
             ["sexual_explicit_activity"] = Map(1, 5),
             ["sexual_complete_scene"] = Map(1, 6),
-            ["sexual_violence"] = Map(1, 7),
             ["sexual_kissing"] = Map(1, 8),
-            // Added for the owner's permanent rule narrowing (see EnforcedLabels' own
-            // remarks): a genuinely new concept, not a renaming of sexual_explicit_activity
-            // or sexual_complete_scene. Originally defined as strictly narrower than those --
-            // requiring graphic, mechanical, anatomical sexual description to qualify at all
-            // -- then broadened at the owner's explicit request (see EnforcedLabels' own
-            // remarks on the second revision) to cover sexual activity leading into, during,
-            // and explicitly talked about, while keeping pure tension and clean aftermath
-            // playable. Kept the same GUID/group (9) through that second revision: it is
-            // still the one concept beyond nudity/violence that gets cut, just drawn at a
-            // different line, not a different concept needing a new identity.
-            ["sexual_explicit_vulgar_scene"] = Map(1, 9),
+
             ["profanity_mild"] = Map(2, 1),
             ["profanity_strong"] = Map(2, 2),
             ["profanity_sexual"] = Map(2, 3),
@@ -93,40 +119,64 @@ public static class ContentTaxonomy
     /// before this change still resolves to a description rather than being dropped or
     /// crashing anything that looks the label up; nothing new is ever produced under them.
     /// </remarks>
-    // "sexual_violence" (rape / sexual assault) belongs here and must never be removed by a
-    // future edit that is really only trying to remove the separate, non-sexual violence_*
-    // category below -- it is explicitly a sexual-content label (category 1, same as every
-    // other sexual_* entry), not a violence label that happens to share a word. Anything that
-    // falls under the sexual-content umbrella, including rape/sexual assault, stays enforced.
+    // "sexual_violence" (rape / sexual assault / coercion / abuse) belongs here and must
+    // never be removed by a future edit that is really only trying to remove the separate,
+    // non-sexual violence_* category below -- it is explicitly a sexual-content label
+    // (category 1, same as every other sexual_* entry), not a violence label that happens to
+    // share a word. Anything that falls under the sexual-content umbrella stays enforced.
     //
-    // Narrowed a second time, permanently, at the owner's explicit request, from the original
-    // eight sexual_* labels down to exactly three real concepts:
-    //   - sexual_nudity: ONLY a specific anatomical word naming intimate anatomy (genitalia,
-    //     breasts, nipples, areolas, buttocks). A general reference to nakedness/undressing
-    //     with no anatomical word used does not qualify.
-    //   - sexual_explicit_vulgar_scene: originally ONLY graphic, mechanical, anatomical
-    //     description of a sexual act. Revised a third time, still at the owner's explicit
-    //     request, to a broader ceiling after real production review found the mechanical-
-    //     only bar let too much through: the ceiling for "still just tension" is now kissing,
-    //     pulling a partner close, embracing, and straddling with nothing further -- the
-    //     moment a passage moves past that into undressing with intent, further physical
-    //     positioning toward the act, vulgar/explicit sexual dialogue, talk about sexual
-    //     activity (including masturbation), or the act itself in any form, it is in scope.
-    //     Quiet aftermath (lying together, breathing hard) stays allowed as long as it does
-    //     not describe either character's body or recap the act. sexual_suggestive_dialogue,
-    //     sexual_references, sexual_implied_activity, sexual_explicit_activity,
-    //     sexual_complete_scene, and sexual_kissing are still not enforced as their own
-    //     separate labels -- this remains three labels, not a return to eight -- but a
-    //     passage that would have tripped one of those now very likely also crosses this
-    //     label's own broadened ceiling. See OpenAIContentAnalysisProvider.BuildInput's own
-    //     prompt text for the full current rule and worked examples.
-    //   - sexual_violence: ONLY an ongoing scene depicting rape or sexual assault as a sexual
-    //     act, as it happens. A brief reference or backstory mention (a character stating or
-    //     recalling that they were assaulted, without the act itself being depicted) does not
-    //     qualify. Unchanged in definition from before; still fully enforced.
+    // Redesigned at the owner's explicit request from the prior three-label scheme
+    // (sexual_nudity, sexual_explicit_vulgar_scene, sexual_violence) into seven real,
+    // independently-switchable categories -- not a renaming, a genuine re-split of what used
+    // to be collapsed under sexual_explicit_vulgar_scene's single switch. The owner's own
+    // stated reason: "make sure we have a filter for every possibility and make sure we
+    // aren't just piling every possibility under just 2 [really 3] filter categories."
+    //   - sexual_nudity: unchanged from before. ONLY a specific anatomical word naming
+    //     intimate anatomy (genitalia, breasts, nipples, areolas, buttocks). A general
+    //     reference to nakedness/undressing with no anatomical word used does not qualify.
+    //   - sexual_sexualization: new. A body described erotically or admiringly -- curves,
+    //     "the swell of her breasts," an objectifying or lingering gaze, sexualized clothing
+    //     -- WITHOUT a specific anatomical word (which would instead be sexual_nudity) and
+    //     without any act or positioning toward one (which would instead be
+    //     sexual_explicit_acts). This did not exist as its own concept before; it used to be
+    //     silently absorbed into whichever of the old three labels came closest, or missed
+    //     entirely.
+    //   - sexual_dialogue: reclaimed from sexual_suggestive_dialogue's old slot, broadened.
+    //     Characters talking explicitly or crudely about sex -- dirty talk, propositions,
+    //     recounting past sexual experiences, explicit requests -- regardless of delivery
+    //     tone: seduction, insult, or joke all qualify if the content is actually sexual.
+    //     This is where a line like "he'd rather fornicate with a razor elemental than sleep
+    //     with you again," delivered as a jealous insult mid-fight, now lives -- it used to
+    //     be folded into sexual_explicit_vulgar_scene specifically because that was the only
+    //     label broad enough to catch it; now it has its own home.
+    //   - sexual_references_humor: reclaimed from sexual_references' old slot. Lighter-touch
+    //     than sexual_dialogue: jokes, innuendo, double entendres, and references to
+    //     pornography, sexual devices, or prostitution/sex work AS a reference, not as
+    //     graphic talk about an act. A place name or occupation mention with no actual sexual
+    //     content ("the Penis Parade strip club," "a whore by the docks" naming someone's
+    //     trade) stays allowed under this label's own rule the same way it always has --
+    //     naming a thing is not sexual content about it.
+    //   - sexual_implied_activity: reclaimed from its old slot, unchanged in substance.
+    //     Fade-to-black, off-page sex, "they made love," and aftermath description that does
+    //     not depict the act or either character's body.
+    //   - sexual_explicit_acts: the direct successor to sexual_explicit_vulgar_scene's own
+    //     graphic/mechanical/depicted-act core, now that dialogue and implied/aftermath
+    //     material that used to share its single label have their own categories instead.
+    //     Undressing with intent, physical positioning toward the act, and the act itself
+    //     (intercourse, oral, manual, masturbation, devices, group) in any form, including
+    //     depicted through sensation once it has clearly started. The ceiling for "still just
+    //     tension" is unchanged: kissing, pulling a partner close, embracing, and straddling
+    //     with nothing further stay allowed, same as before.
+    //   - sexual_violence: broadened at the owner's explicit request beyond the prior
+    //     "ongoing depicted act only" rule. Still covers rape and sexual assault as they are
+    //     happening, but now also covers coercion, harassment, exploitation, trafficking, and
+    //     threats of sexual violence even when referenced or described rather than depicted
+    //     as an ongoing scene -- the owner's own list names these explicitly as things that
+    //     must be caught, not merely the act itself.
     public static readonly IReadOnlyList<string> EnforcedLabels =
     [
-        "sexual_nudity", "sexual_explicit_vulgar_scene", "sexual_violence"
+        "sexual_nudity", "sexual_sexualization", "sexual_dialogue", "sexual_references_humor",
+        "sexual_implied_activity", "sexual_explicit_acts", "sexual_violence"
     ];
 
     /// <summary>
@@ -166,8 +216,20 @@ public static class ContentTaxonomy
         // list's own remarks): a scan made under the prior eight-label rule may still carry
         // events under these, and those must keep resolving to a CanonicalDescription rather
         // than being dropped. Nothing may ever emit a new event under any of these again.
-        "sexual_suggestive_dialogue", "sexual_references", "sexual_implied_activity",
-        "sexual_explicit_activity", "sexual_complete_scene", "sexual_kissing"
+        "sexual_suggestive_dialogue", "sexual_references",
+        "sexual_explicit_activity", "sexual_complete_scene", "sexual_kissing",
+        // Moved here when EnforcedLabels was redesigned from three labels into the current
+        // seven-category scheme (see that list's own remarks for the full account). A scan
+        // made under the three-label rule may still carry events under this label, and
+        // those must keep resolving to a CanonicalDescription rather than being dropped --
+        // sexual_explicit_vulgar_scene used to cover the act itself, vulgar dialogue
+        // delivered as an insult or joke, and fade-to-black/aftermath language all under one
+        // switch, so an old event under this label could really have been any of
+        // sexual_explicit_acts, sexual_dialogue, or sexual_implied_activity depending on
+        // content this single label never distinguished. It is not silently reinterpreted
+        // under the new scheme; a book scanned under the prior rule must be re-scanned to
+        // actually resolve into the right new category.
+        "sexual_explicit_vulgar_scene"
     ];
 
     /// <summary>
@@ -187,15 +249,22 @@ public static class ContentTaxonomy
     /// </remarks>
     public static string CanonicalDescription(string label) => label switch
     {
+        // Current seven-category scheme.
+        "sexual_dialogue" => "Explicit or vulgar sexual dialogue occurs",
+        "sexual_references_humor" => "A sexual joke, reference, or innuendo occurs",
+        "sexual_nudity" => "A character removes clothing or is described without clothing",
+        "sexual_implied_activity" => "An intimate encounter is implied",
+        "sexual_sexualization" => "A character's body is described in a sexualized way",
+        "sexual_explicit_acts" => "A sexual act is described in explicit detail",
+        "sexual_violence" => "Sexual violence or abuse is described",
+
+        // Legacy labels, kept only so an older scan's events still resolve to a description.
         "sexual_suggestive_dialogue" => "Suggestive dialogue or innuendo occurs",
         "sexual_kissing" => "Characters kiss",
         "sexual_references" => "A sexual reference is made",
-        "sexual_nudity" => "A character removes clothing or is described without clothing",
-        "sexual_implied_activity" => "An intimate encounter is implied",
         "sexual_explicit_activity" => "Characters are described in an intimate encounter",
         "sexual_complete_scene" => "Characters are described in a sustained intimate encounter",
         "sexual_explicit_vulgar_scene" => "A sexual scene is described in explicit, graphic detail",
-        "sexual_violence" => "Sexual violence is described",
         "violence_graphic" => "Graphic violence described",
         "violence_torture" => "Torture described",
         "violence_children" => "Violence involving children described",

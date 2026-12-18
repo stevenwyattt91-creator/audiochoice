@@ -451,7 +451,7 @@ public sealed class OpenAIProcessingOptions
     // first-person narration generally. A scan made under the prior version may be missing a
     // real scene a nearby nudity hit silently absorbed, or missing a first-person "between my
     // legs" cue outright; both require a re-scan to correct, not merely a re-filter.
-    public string ScannerVersion { get; init; } = "8.6-terra-context-floor";
+    public string ScannerVersion { get; init; } = "9.0-seven-category-taxonomy";
     /// <summary>Only jobs in this lane may be claimed by this worker instance.</summary>
     public string ProcessingLane { get; init; } = ScanProcessingLanes.AzureOpenAI;
     /// <summary>

@@ -33,44 +33,46 @@ object PlaybackFilterTaxonomy {
     // this change may still carry old events in those groups, and this makes sure none of
     // them render a switch even for those, matching the backend's own permanent removal.
     //
-    // Narrowed a second time to exactly three real switches, matching the backend's own
-    // second narrowing of EnforcedLabels: Nudity (anatomical word only, not general
-    // nakedness), Explicit/vulgar scenes (group 9, a genuinely new concept -- graphic,
-    // mechanical sexual description only; ordinary romantic/sexual tension, kissing, and
-    // non-graphic intimate scenes are no longer flagged at all), and Sexual violence
-    // (unchanged). Suggestive dialogue, Sexual references, Implied sexual activity, Explicit
-    // sexual activity (the old, broader version), Complete sex scenes, and Kissing are
-    // removed from here the same way the five non-sexual categories were removed above -- a
-    // book scanned before this change may still carry old events under those groups, and
-    // this makes sure none of them render a switch any more either.
-    // Explicit group numbers rather than sequential indexing (the prior six-slot
-    // forEachIndexed helper, now removed): the real group numbers below must match
-    // ContentTaxonomy.Mappings' own GUIDs exactly -- sexual_nudity is group 3,
-    // sexual_explicit_vulgar_scene is the newly-added group 9, sexual_violence is group 7.
-    // Using 1/2/3 here would silently collide with the old sexual_suggestive_dialogue/
-    // sexual_references/sexual_nudity GUIDs instead of the real, current ones.
+    // Redesigned at the owner's explicit request from three switches collapsed under one
+    // "Sexual Content" parent into seven real, independently-switchable top-level
+    // categories, matching the backend's own ContentTaxonomy.EnforcedLabels redesign (see
+    // that list's own remarks for the full account) and the iOS client's identical change.
+    // Each new category gets its OWN parentLabel rather than sharing "Sexual Content" the
+    // way the old three did: a listener can now turn off Nudity while leaving Sexual
+    // Dialogue on, which the old single-parent design made impossible to express at the
+    // category level (only at the individual-group level, one level deeper). Each category
+    // still contains exactly one group today, since the backend taxonomy has not (yet)
+    // split any of these seven further.
+    // Explicit group numbers rather than sequential indexing: the real group numbers below
+    // must match ContentTaxonomy.Mappings' own GUIDs exactly -- sexual_dialogue is group 1,
+    // sexual_references_humor is group 2, sexual_nudity is group 3, sexual_implied_activity
+    // is group 4, sexual_violence is group 7, sexual_explicit_acts is group 9,
+    // sexual_sexualization is the newly-added group 10.
     private val definitions = mapOf(
-        group(1, 3) to Definition("Sexual Content", "Nudity"),
-        group(1, 9) to Definition("Sexual Content", "Explicit / vulgar sex scenes"),
-        group(1, 7) to Definition("Sexual Content", "Sexual violence (rape / sexual assault)"),
+        group(1, 3) to Definition("Nudity", "Nudity"),
+        group(1, 10) to Definition("Sexualization", "Sexualization"),
+        group(1, 1) to Definition("Sexual Dialogue", "Sexual Dialogue"),
+        group(1, 2) to Definition("Sexual References & Humor", "Sexual References & Humor"),
+        group(1, 4) to Definition("Implied Sexual Activity", "Implied Sexual Activity"),
+        group(1, 9) to Definition("Explicit Sexual Acts", "Explicit Sexual Acts"),
+        group(1, 7) to Definition("Sexual Violence & Abuse", "Sexual Violence & Abuse"),
     )
 
-    // Complete sex scenes and sexual violence are never allowed to lose the aggregate
+    // Explicit sexual acts and sexual violence are never allowed to lose the aggregate
     // tie-break to a lower-rung label sharing the same aggregateKey (see the real production
     // bug this guards against, below). A real scan found a 124-second, 0.95-confidence
-    // "Complete sex scenes" event sharing an aggregateKey with four much shorter nearby
-    // "Suggestive dialogue"/"Nudity" events from the same passage -- exactly the overlap this
-    // aggregation exists to collapse. Picking "first chronologically" silently hid the scene
-    // event entirely (its group lost the tie) while the minor labels kept their own switches,
-    // so a listener saw every lesser label for that passage except the one that actually
-    // mattered. These two groupIDs are the only ones a listener must always be able to find
-    // and turn off for a given passage, however many lesser labels happen to overlap it.
-    // Updated from group 6 (sexual_complete_scene) to group 9 (sexual_explicit_vulgar_scene)
-    // when the taxonomy was narrowed to three labels -- the real risk this guards against
-    // (a lesser label winning the aggregate tie-break and hiding the one that actually
-    // matters) applies identically to the new label replacing the old one.
+    // scene event sharing an aggregateKey with four much shorter nearby Nudity events from
+    // the same passage -- exactly the overlap this aggregation exists to collapse. Picking
+    // "first chronologically" silently hid the scene event entirely (its group lost the tie)
+    // while the minor labels kept their own switches, so a listener saw every lesser label
+    // for that passage except the one that actually mattered. These two groupIDs are the
+    // only ones a listener must always be able to find and turn off for a given passage,
+    // however many lesser labels happen to overlap it. Same group numbers as before the
+    // seven-category redesign (9, 7) -- group 9 is now sexual_explicit_acts rather than
+    // sexual_explicit_vulgar_scene, but it is still the category this rule exists to
+    // protect.
     private val neverSuppressedGroupIDs = setOf(
-        group(1, 9), // sexual_explicit_vulgar_scene
+        group(1, 9), // sexual_explicit_acts
         group(1, 7), // sexual_violence
     )
 

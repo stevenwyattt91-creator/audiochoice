@@ -71,36 +71,53 @@ enum PlaybackFilterTaxonomy {
             }
         }
 
-        // Narrowed a second time, matching the backend's own second narrowing of
-        // EnforcedLabels and the Android client's identical change: exactly three real
-        // switches now (Nudity, group 3; Explicit/vulgar scenes, the newly-added group 9;
-        // Sexual violence, group 7). Suggestive dialogue, Sexual references, Implied sexual
-        // activity, Explicit sexual activity (the old, broader version), Complete sex
-        // scenes, and Kissing are removed from here the same way the five non-sexual
-        // categories were removed above -- a book scanned before this change may still
-        // carry old events under those groups, and this makes sure none of them render a
-        // switch any more either. Explicit group numbers, not the add() helper's sequential
-        // indexing, since the real numbers (3, 7, 9) are not consecutive starting at 1.
-        values[groupID(category: 1, group: 3)] = Definition(parentLabel: "Sexual Content", childLabel: "Nudity")
-        values[groupID(category: 1, group: 9)] = Definition(parentLabel: "Sexual Content", childLabel: "Explicit / vulgar sex scenes")
-        values[groupID(category: 1, group: 7)] = Definition(parentLabel: "Sexual Content", childLabel: "Sexual violence (rape / sexual assault)")
+        // Redesigned at the owner's explicit request from three switches collapsed under
+        // one "Sexual Content" parent into seven real, independently-switchable top-level
+        // categories, matching the backend's own ContentTaxonomy.EnforcedLabels redesign
+        // (see that list's own remarks for the full account) and the Android client's
+        // identical change. Each new category gets its OWN parentLabel rather than sharing
+        // "Sexual Content" the way the old three did: a listener can now turn off Nudity
+        // while leaving Sexual Dialogue on, which the old single-parent design made
+        // impossible to express at the category level (only at the individual-group level,
+        // one level deeper). Each category still contains exactly one group today, since
+        // the backend taxonomy has not (yet) split any of these seven further -- the
+        // screen's own category/group hierarchy did not need to change shape, only how many
+        // parent categories exist and which group sits under which. Explicit group numbers,
+        // not the add() helper's sequential indexing, since the real numbers are not
+        // consecutive.
+        values[groupID(category: 1, group: 3)] = Definition(parentLabel: "Nudity", childLabel: "Nudity")
+        values[groupID(category: 1, group: 10)] = Definition(parentLabel: "Sexualization", childLabel: "Sexualization")
+        values[groupID(category: 1, group: 1)] = Definition(parentLabel: "Sexual Dialogue", childLabel: "Sexual Dialogue")
+        values[groupID(category: 1, group: 2)] = Definition(parentLabel: "Sexual References & Humor", childLabel: "Sexual References & Humor")
+        values[groupID(category: 1, group: 4)] = Definition(parentLabel: "Implied Sexual Activity", childLabel: "Implied Sexual Activity")
+        values[groupID(category: 1, group: 9)] = Definition(parentLabel: "Explicit Sexual Acts", childLabel: "Explicit Sexual Acts")
+        values[groupID(category: 1, group: 7)] = Definition(parentLabel: "Sexual Violence & Abuse", childLabel: "Sexual Violence & Abuse")
         return values
     }()
 
     private static let icons: [String: String] = [
-        "Sexual Content": "heart.slash"
+        "Nudity": "heart.slash",
+        "Sexualization": "heart.slash",
+        "Sexual Dialogue": "heart.slash",
+        "Sexual References & Humor": "heart.slash",
+        "Implied Sexual Activity": "heart.slash",
+        "Explicit Sexual Acts": "heart.slash",
+        "Sexual Violence & Abuse": "heart.slash"
     ]
 
-    /// Explicit/vulgar sex scenes and sexual violence are never allowed to lose the
-    /// aggregate tie-break to a lower-rung label sharing the same aggregateKey. Ported from
-    /// the same fix on the Android client, which found this as a real production bug: a
+    /// Explicit sexual acts and sexual violence are never allowed to lose the aggregate
+    /// tie-break to a lower-rung label sharing the same aggregateKey. Ported from the same
+    /// fix on the Android client, which found this as a real production bug: a
     /// 124-second, 0.95-confidence scene event shared an aggregateKey with four much
     /// shorter Nudity events from the same passage, and "first chronologically wins" picked
     /// the minor label, hiding the scene control entirely for that passage. These two
     /// groupIDs are the only ones a listener must always be able to find and turn off for a
-    /// given passage, however many lesser labels happen to overlap it.
+    /// given passage, however many lesser labels happen to overlap it. Same group numbers
+    /// as before the seven-category redesign (9, 7) -- group 9 is now sexual_explicit_acts
+    /// rather than sexual_explicit_vulgar_scene, but it is still the category this rule
+    /// exists to protect.
     private static let neverSuppressedGroupIDs: Set<String> = [
-        groupID(category: 1, group: 9), // sexual_explicit_vulgar_scene
+        groupID(category: 1, group: 9), // sexual_explicit_acts
         groupID(category: 1, group: 7), // sexual_violence
     ]
 

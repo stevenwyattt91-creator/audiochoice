@@ -102,15 +102,29 @@ public static class UserFacingEventPostProcessor
             .First())
         .ToArray();
 
+    // Keyed on sexual_nudity purely to read off the shared Sexual Content category GUID
+    // (category 1) -- any live category-1 label works identically for this. Previously keyed
+    // on sexual_references, which is correct here too (same category), but became a legacy-
+    // only label under the seven-category redesign and is no longer guaranteed to exist as a
+    // concept a future reader expects to find "live"; sexual_nudity has been live and
+    // unchanged across every taxonomy revision this deployment has made.
     private static string ClusterDisplay(Guid categoryID, IReadOnlyList<ScanEvent> cluster) =>
-        categoryID == ContentTaxonomy.Mappings["sexual_references"].CategoryID
+        categoryID == ContentTaxonomy.Mappings["sexual_nudity"].CategoryID
             ? SexualClusterDisplay(cluster)
             : "Several related content events occur in one passage";
 
     private static string SexualClusterDisplay(IReadOnlyList<ScanEvent> cluster)
     {
         var groups = cluster.Select(item => item.GroupID).ToHashSet();
+        // Current seven-category scheme's own groups.
         var nudity = ContentTaxonomy.Mappings["sexual_nudity"].GroupID;
+        var sexualization = ContentTaxonomy.Mappings["sexual_sexualization"].GroupID;
+        var dialogue = ContentTaxonomy.Mappings["sexual_dialogue"].GroupID;
+        var referencesHumor = ContentTaxonomy.Mappings["sexual_references_humor"].GroupID;
+        var impliedActivity = ContentTaxonomy.Mappings["sexual_implied_activity"].GroupID;
+        var explicitActs = ContentTaxonomy.Mappings["sexual_explicit_acts"].GroupID;
+        // Legacy groups, so a cluster mixing an old scan's events with nothing newer still
+        // gets a sensible combined display rather than falling through to the generic one.
         var implied = ContentTaxonomy.Mappings["sexual_implied_activity"].GroupID;
         var explicitActivity = ContentTaxonomy.Mappings["sexual_explicit_activity"].GroupID;
         var completeScene = ContentTaxonomy.Mappings["sexual_complete_scene"].GroupID;
@@ -118,25 +132,33 @@ public static class UserFacingEventPostProcessor
         var suggestiveDialogue = ContentTaxonomy.Mappings["sexual_suggestive_dialogue"].GroupID;
         var kissing = ContentTaxonomy.Mappings["sexual_kissing"].GroupID;
 
-        if (groups.Contains(nudity) && (groups.Contains(explicitActivity) || groups.Contains(completeScene)))
+        if (groups.Contains(nudity) && (groups.Contains(explicitActs) ||
+                groups.Contains(explicitActivity) || groups.Contains(completeScene)))
             return "A character removes clothing during an intimate encounter";
         if (groups.Contains(nudity))
             return "A character removes clothing or is described without clothing";
+        if (groups.Contains(explicitActs))
+            return "A sexual act is described in explicit detail";
         if (groups.Contains(completeScene))
             return "Characters are described in a sustained intimate encounter";
         if (groups.Contains(explicitActivity))
             return "Characters are described in an intimate encounter";
-        if (groups.Contains(implied))
+        if (groups.Contains(impliedActivity) || groups.Contains(implied))
             return "An intimate encounter is implied";
-        if (groups.Contains(kissing) && groups.Contains(suggestiveDialogue))
+        if (groups.Contains(sexualization))
+            return "A character's body is described in a sexualized way";
+        if (groups.Contains(kissing) && (groups.Contains(dialogue) || groups.Contains(suggestiveDialogue)))
             return "Characters kiss during a suggestive moment";
         if (groups.Contains(kissing))
             return "Characters kiss";
-        if (groups.Contains(references) && groups.Contains(suggestiveDialogue))
+        if (groups.Contains(dialogue))
+            return "Explicit or vulgar sexual dialogue occurs";
+        if ((groups.Contains(referencesHumor) || groups.Contains(references)) &&
+                (groups.Contains(dialogue) || groups.Contains(suggestiveDialogue)))
             return "Suggestive dialogue and sexual references occur";
         if (groups.Contains(suggestiveDialogue))
             return "Suggestive dialogue occurs";
-        return "A sexual reference is made";
+        return "A sexual joke, reference, or innuendo occurs";
     }
 
     private static string Hash(string value) => Convert.ToHexString(
