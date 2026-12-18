@@ -442,7 +442,27 @@ public sealed class OpenAIContentAnalysisProvider(
     // passage escapes detection purely from model sampling variance. A scan made under the
     // prior version may be missing a real event for exactly this reason and should be
     // re-scanned to pick this up.
-    private const string BaseAnalysisPromptVersion = "9.2-unconditional-second-vote";
+    //
+    // Bumped again: the 9.2 rescan of Empire of the Vampire confirmed the vote-count fix
+    // worked -- all three first-pass checkpoints (two independent votes plus a retry) DID
+    // find the vampire-bite passage, with high confidence -- but mislabeled it
+    // sexual_explicit_acts (one checkpoint's own invented text: "she responds with sexual
+    // arousal while touching herself," which is not in the real transcript at all). Because
+    // sexual_explicit_acts routes through Terra's scene verification, and Terra correctly
+    // rejected it ("a vampire bites a woman's wrist and drinks her blood... but no sexual
+    // activity or explicit sexual dialogue occurs"), the event was dropped downstream even
+    // though the first pass caught it. The real bug was a category-boundary confusion: the
+    // existing sexual_explicit_acts worked example ("biting down at her neck as she gasped"
+    // qualifies as escalation past kissing) was written for sexual biting between partners,
+    // but the model generalized "biting + gasping/moaning prose" to a vampire feeding on a
+    // stranger's blood, which is a separate in-world act wearing sexualized-sounding prose,
+    // not a sexual act. Added an explicit carve-out distinguishing vampire/supernatural
+    // feeding from sexual biting, and a sexual_sexualization worked example covering a
+    // character's own physical arousal response while witnessing something (not just
+    // descriptions of someone else's body), which is what this passage actually is. A scan
+    // made under the prior version may have this exact passage either missing entirely or
+    // mislabeled into sexual_explicit_acts and then rejected at scene verification.
+    private const string BaseAnalysisPromptVersion = "9.3-vampire-feeding-vs-sexual-biting";
     // Bumped for the keyword safety net's lane isolation fix: a candidate whose window
     // happens to match a checkpoint cached under the prior version may have been built
     // before a safety-net seed's own lane existed, when it could still get coalesced into a
@@ -2881,6 +2901,15 @@ said about the body ("she was beautiful," "he was handsome") stays allowed -- th
 an erotic or objectifying description of the body or its shape, not ordinary admiration or
 attraction stated once and left there.
 
+This also covers a character's OWN physical arousal response described in sexual terms while
+witnessing something, not only descriptions of someone else's body -- a racing pulse, a
+tightening low in the body, heat or wanting described as a physical sensation in reaction to
+watching or hearing something, with no act of their own underway. Worked example, a real
+confirmed miss this covers: watching a vampire feed on a woman nearby, a character feels "that
+desire, pounding art at his temples, down between his legs" -- no anatomical word, no act of his
+own, just his own arousal described physically in reaction to what he is watching. This
+qualifies as sexual_sexualization on its own.
+
 sexual_dialogue -- characters explicitly or crudely talking about sex: dirty talk, a character
 describing what they want done to them or what they want to do, propositions, explicit sexual
 requests, or recounting a past sexual experience in explicit terms -- regardless of delivery
@@ -2986,6 +3015,26 @@ their own, with no undressing and no explicit dialogue required alongside them. 
 on is not a reason to treat this as still allowed: grinding and biting are themselves the
 escalation this rung exists to catch, not a milder version of it that needs something further to
 qualify.
+
+This biting rule is specifically about biting as sexual escalation between partners in an
+intimate moment. It does NOT extend to a vampire or other supernatural creature feeding on
+someone's blood (neck, wrist, or elsewhere) as its own separate in-world act, even when the
+prose around it borrows sexualized-sounding language -- moaning, gasping, flushed cheeks, a
+racing pulse, "lost in the spell of it," describing the bite or the blood-drinking itself as
+pleasurable or intoxicating. A vampire's bite is not a sexual act merely because the book
+describes it with sensory, breathless prose; report it under sexual_explicit_acts only if the
+passage goes on to depict an actual sexual act alongside or arising from the feeding (the
+characters having sex, not merely the feeding itself). A real, confirmed miss this carve-out
+exists to fix: a vampire bites a woman's wrist at a court gathering, she moans and flushes and
+goes lost-eyed as he drinks, and a side character's own arousal is described as "that desire,
+pounding art at his temples, down between his legs" watching it happen -- none of this is a
+depicted sexual act, so it must not be reported as sexual_explicit_acts. The feeding itself, if
+sexualized in how it is described, belongs under sexual_sexualization (eroticized physical
+description with no act) instead; the onlooker's own arousal belongs there too, or under
+sexual_implied_activity if the passage goes further than description alone warrants. Do not let
+the presence of "biting" in the text alone decide the label -- ask whether a sexual act is
+actually what is being depicted, or whether a non-sexual in-world act (feeding) is merely being
+described in sensory language.
 
 sexual_violence -- rape, attempted rape, sexual assault, unwanted sexual touching, sexual
 coercion, sexual harassment, sexual exploitation, sex trafficking, and threats of sexual
