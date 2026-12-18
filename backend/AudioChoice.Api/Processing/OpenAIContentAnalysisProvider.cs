@@ -427,7 +427,22 @@ public sealed class OpenAIContentAnalysisProvider(
     // classification policy itself did not change -- a scan made under the prior version
     // simply could not finish at all if it happened to hit this bug, and must be re-run, not
     // reinterpreted, to actually produce a result.
-    private const string BaseAnalysisPromptVersion = "9.1-censor-word-length-fix";
+    // Bumped for removing the second-first-pass-vote's entry gate, at the owner's explicit
+    // request to strengthen recall after a real, confirmed miss (Empire of the Vampire, "a
+    // part of him remembered that desire, pounding art at his temples, down between his
+    // legs"): the gate only ran the second vote when the FIRST call already found at least
+    // one sexual-content event in a batch, so a batch where the first call found literally
+    // nothing never got the second chance meant to catch exactly that kind of under-
+    // reporting. Verified directly: the same real batch, run 5 independent times at the
+    // real temperature (0.7), found at least one event on every single run once the gate no
+    // longer applied -- the one run that executed in production previously happened to be
+    // the rare miss. Every batch now gets an unconditional second, independent vote and the
+    // union of both calls' sexual-content events is kept, trading real additional per-book
+    // cost (roughly doubling first-pass token spend) for meaningfully lower odds that a real
+    // passage escapes detection purely from model sampling variance. A scan made under the
+    // prior version may be missing a real event for exactly this reason and should be
+    // re-scanned to pick this up.
+    private const string BaseAnalysisPromptVersion = "9.2-unconditional-second-vote";
     // Bumped for the keyword safety net's lane isolation fix: a candidate whose window
     // happens to match a checkpoint cached under the prior version may have been built
     // before a safety-net seed's own lane existed, when it could still get coalesced into a
@@ -799,33 +814,38 @@ public sealed class OpenAIContentAnalysisProvider(
             // a re-run, purely from ordinary model sampling variance on a genuinely close
             // call. Sol's own escalation lane already runs a real majority vote across
             // independent calls rather than trusting one answer (see ResolveMajorityVote);
-            // the first pass never had that same protection until now. Gated to only the
-            // batches that already contain at least one sexual-content event from the first
-            // call -- doubling every batch in the book, including the many with no sexual
-            // content at all, would double this pass's entire cost for a risk that is
-            // specific to the sexual-content ladder, not to profanity, violence, substance,
-            // or self-harm labels. A union rather than a strict majority: either call's
-            // sexual-content events are kept, since Terra's own review downstream is what
-            // actually decides a scene's fate -- an extra proposed candidate here costs one
-            // more verification call, while a missed real escalation costs the finding
-            // outright, and the second is the failure this pipeline treats as unacceptable.
-            if (HasSexualContentEvent(classified))
+            // the first pass never had that same protection until now.
+            //
+            // Originally gated to only the batches that already contained at least one
+            // sexual-content event from the first call, specifically to avoid doubling the
+            // cost of every batch in the book. That gate had a real, confirmed blind spot:
+            // a real miss (Empire of the Vampire, "a part of him remembered that desire,
+            // pounding art at his temples, down between his legs") happened because the
+            // first call found literally nothing in that batch -- not a weaker label, not
+            // an ambiguous candidate, zero events -- so the gate never even reached the
+            // second vote meant to catch exactly this kind of under-reporting. A gate keyed
+            // on "did the first call already find something" cannot catch the first call
+            // finding nothing at all, which is the harder and more important failure mode.
+            // Removed at the owner's explicit request to prioritize recall over the first
+            // pass's own cost: this deployment filters sexual content only, so nearly every
+            // batch in a book like this one is plausibly relevant anyway, and the real
+            // per-book token cost (measured this session at roughly 3M tokens, well under
+            // $1 even at full DeepInfra pricing) is trivial against the credits available.
+            // Now unconditional: every batch gets the same second, independent vote.
+            var secondCheckpointPath = CheckpointPath(batch, SecondFirstPassVoteDiscriminator);
+            var secondClassified = await LoadCheckpoint(secondCheckpointPath, cancellationToken);
+            if (secondClassified is null)
             {
-                var secondCheckpointPath = CheckpointPath(batch, SecondFirstPassVoteDiscriminator);
-                var secondClassified = await LoadCheckpoint(secondCheckpointPath, cancellationToken);
-                if (secondClassified is null)
-                {
-                    secondClassified = await AnalyzeBatch(batch, cancellationToken);
-                    await SaveCheckpoint(secondCheckpointPath, secondClassified, cancellationToken);
-                }
-                else
-                {
-                    logger.LogInformation(
-                        "Reused second first-pass checkpoint for batch {BatchNumber}; no API request was made.",
-                        index + 1);
-                }
-                classified = MergeSexualContentEvents(classified, secondClassified);
+                secondClassified = await AnalyzeBatch(batch, cancellationToken);
+                await SaveCheckpoint(secondCheckpointPath, secondClassified, cancellationToken);
             }
+            else
+            {
+                logger.LogInformation(
+                    "Reused second first-pass checkpoint for batch {BatchNumber}; no API request was made.",
+                    index + 1);
+            }
+            classified = MergeSexualContentEvents(classified, secondClassified);
 
             completed();
             return new ContentBatchResult(index, batch, classified);
