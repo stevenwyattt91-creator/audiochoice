@@ -71,38 +71,31 @@ enum PlaybackFilterTaxonomy {
             }
         }
 
-        // Redesigned at the owner's explicit request from three switches collapsed under
-        // one "Sexual Content" parent into seven real, independently-switchable top-level
-        // categories, matching the backend's own ContentTaxonomy.EnforcedLabels redesign
-        // (see that list's own remarks for the full account) and the Android client's
-        // identical change. Each new category gets its OWN parentLabel rather than sharing
-        // "Sexual Content" the way the old three did: a listener can now turn off Nudity
-        // while leaving Sexual Dialogue on, which the old single-parent design made
-        // impossible to express at the category level (only at the individual-group level,
-        // one level deeper). Each category still contains exactly one group today, since
-        // the backend taxonomy has not (yet) split any of these seven further -- the
-        // screen's own category/group hierarchy did not need to change shape, only how many
-        // parent categories exist and which group sits under which. Explicit group numbers,
-        // not the add() helper's sequential indexing, since the real numbers are not
-        // consecutive.
-        values[groupID(category: 1, group: 3)] = Definition(parentLabel: "Nudity", childLabel: "Nudity")
-        values[groupID(category: 1, group: 10)] = Definition(parentLabel: "Sexualization", childLabel: "Sexualization")
-        values[groupID(category: 1, group: 1)] = Definition(parentLabel: "Sexual Dialogue", childLabel: "Sexual Dialogue")
-        values[groupID(category: 1, group: 2)] = Definition(parentLabel: "Sexual References & Humor", childLabel: "Sexual References & Humor")
-        values[groupID(category: 1, group: 4)] = Definition(parentLabel: "Implied Sexual Activity", childLabel: "Implied Sexual Activity")
-        values[groupID(category: 1, group: 9)] = Definition(parentLabel: "Explicit Sexual Acts", childLabel: "Explicit Sexual Acts")
-        values[groupID(category: 1, group: 7)] = Definition(parentLabel: "Sexual Violence & Abuse", childLabel: "Sexual Violence & Abuse")
+        // Redesigned at the owner's explicit request from three switches into seven real,
+        // independently-switchable categories, matching the backend's own
+        // ContentTaxonomy.EnforcedLabels redesign (see that list's own remarks for the full
+        // account) and the Android client's identical change. All seven stay under the one
+        // "Sexual Content" parent, by the owner's own explicit instruction on the visual
+        // hierarchy: Sexual Content (the one root switch) > each of the seven filter
+        // categories (its own independent switch) > the individual named, timestamped
+        // events found inside that category. A listener turns off one category (say,
+        // Nudity) without affecting the other six, exactly the way the three old groups
+        // already worked under the same shared parent -- the redesign only changed how many
+        // groups exist and what each one means, not the three-level shape itself. Explicit
+        // group numbers, not the add() helper's sequential indexing, since the real numbers
+        // are not consecutive.
+        values[groupID(category: 1, group: 3)] = Definition(parentLabel: "Sexual Content", childLabel: "Nudity")
+        values[groupID(category: 1, group: 10)] = Definition(parentLabel: "Sexual Content", childLabel: "Sexualization")
+        values[groupID(category: 1, group: 1)] = Definition(parentLabel: "Sexual Content", childLabel: "Sexual Dialogue")
+        values[groupID(category: 1, group: 2)] = Definition(parentLabel: "Sexual Content", childLabel: "Sexual References & Humor")
+        values[groupID(category: 1, group: 4)] = Definition(parentLabel: "Sexual Content", childLabel: "Implied Sexual Activity")
+        values[groupID(category: 1, group: 9)] = Definition(parentLabel: "Sexual Content", childLabel: "Explicit Sexual Acts")
+        values[groupID(category: 1, group: 7)] = Definition(parentLabel: "Sexual Content", childLabel: "Sexual Violence & Abuse")
         return values
     }()
 
     private static let icons: [String: String] = [
-        "Nudity": "heart.slash",
-        "Sexualization": "heart.slash",
-        "Sexual Dialogue": "heart.slash",
-        "Sexual References & Humor": "heart.slash",
-        "Implied Sexual Activity": "heart.slash",
-        "Explicit Sexual Acts": "heart.slash",
-        "Sexual Violence & Abuse": "heart.slash"
+        "Sexual Content": "heart.slash"
     ]
 
     /// Explicit sexual acts and sexual violence are never allowed to lose the aggregate
