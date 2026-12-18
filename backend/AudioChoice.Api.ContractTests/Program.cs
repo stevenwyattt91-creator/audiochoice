@@ -92,6 +92,36 @@ Assert(OpenAIContentAnalysisProvider.SafeDescriptionForEvent(
     "Suicidal thoughts described",
     "A self-harm method reached the user-facing description.");
 
+// Real production failure (Empire of the Vampire): the seven-category prompt sometimes asks
+// the model for a full crude line in profanityWord rather than a single word -- e.g. "Miss
+// Beatrice used to get her butthole bleached and her lady garden lasered," -- and CensorWord
+// preserved that string's full length while only masking interior characters, overrunning
+// scan_events.aggregate_display's own varchar(100) column and failing the whole job's final
+// database write with no earlier chance to catch it.
+{
+    var longCrudeLine =
+        "Miss Beatrice used to get her butthole bleached and her lady garden lasered, " +
+        "every single week without fail, rain or shine, war or peace, for forty straight years.";
+    Assert(longCrudeLine.Length > 100,
+        "Test fixture itself must exceed the database column's own limit to exercise this bug.");
+    var censored = OpenAIContentAnalysisProvider.CensorWord(longCrudeLine);
+    Assert(
+        censored is not null && censored.Length <= 100,
+        $"CensorWord produced a {censored?.Length ?? 0}-character result from a " +
+        $"{longCrudeLine.Length}-character profanityWord -- this is the exact real " +
+        "production failure (Empire of the Vampire) that overran aggregate_display's own " +
+        "varchar(100) column and failed a whole scan job's final database write.");
+
+    // A short, ordinary word still censors exactly as before -- this fix must not change
+    // behavior for the overwhelmingly common case it was never actually broken for.
+    Assert(
+        OpenAIContentAnalysisProvider.CensorWord("damn") == "d**n",
+        "An ordinary short word's censoring changed unexpectedly.");
+    Assert(
+        OpenAIContentAnalysisProvider.CensorWord(null) is null,
+        "A null profanityWord did not resolve to a null aggregate display.");
+}
+
 catalog.SaveResult(fingerprint, result);
 Assert(catalog.FindResult(fingerprint) == result, "Fingerprint lookup failed.");
 Assert(catalog.RecoverableJobs().Count == 0, "Completed-only catalog reported recoverable jobs.");

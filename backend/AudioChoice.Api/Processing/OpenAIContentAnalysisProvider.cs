@@ -418,7 +418,16 @@ public sealed class OpenAIContentAnalysisProvider(
     // explicit_vulgar_scene event could have really been any of three different new
     // categories depending on content that label never distinguished -- and must be
     // re-scanned, not merely re-filtered, to actually resolve into the right one(s).
-    private const string BaseAnalysisPromptVersion = "9.0-seven-category-taxonomy";
+    // Bumped for a real production crash fix, not a classification change: CensorWord
+    // (which derives AggregateDisplay from the model's own profanityWord field) preserved a
+    // profanityWord's full original length, and a long crude line the seven-category prompt
+    // sometimes puts there overran scan_events.aggregate_display's own varchar(100) column,
+    // failing a whole scan job's final database write at 97% complete with no earlier chance
+    // to catch it (Empire of the Vampire, the first real book this crashed on). The
+    // classification policy itself did not change -- a scan made under the prior version
+    // simply could not finish at all if it happened to hit this bug, and must be re-run, not
+    // reinterpreted, to actually produce a result.
+    private const string BaseAnalysisPromptVersion = "9.1-censor-word-length-fix";
     // Bumped for the keyword safety net's lane isolation fix: a candidate whose window
     // happens to match a checkpoint cached under the prior version may have been built
     // before a safety-net seed's own lane existed, when it could still get coalesced into a
@@ -3255,10 +3264,26 @@ Transcript segments:
     private static string? AggregateKey(string? word) => string.IsNullOrWhiteSpace(word)
         ? null : Hash($"word|{word.Trim().ToLowerInvariant()}");
 
-    private static string? CensorWord(string? word)
+    // Real production failure (Empire of the Vampire, under the seven-category redesign's
+    // prompt, which now sometimes asks the model for a full crude line in profanityWord
+    // rather than a single word -- e.g. "Miss Beatrice used to get her butthole bleached
+    // and her lady garden lasered,"): CensorWord preserved that string's full length,
+    // masking interior characters but never shortening it, and the resulting same-length
+    // masked string overran scan_events.aggregate_display's own varchar(100) column outright,
+    // failing the whole job's final database write with no earlier chance to catch it. This
+    // bound existed nowhere before this fix -- SafeDescription's own 80-character truncation
+    // (see its own remarks) never applied to this field at all, since AggregateDisplay is
+    // populated from profanityWord through this method, a completely separate path.
+    private const int MaximumCensoredWordLength = 80;
+
+    internal static string? CensorWord(string? word)
     {
         if (string.IsNullOrWhiteSpace(word)) return null;
         var value = word.Trim();
+        if (value.Length > MaximumCensoredWordLength)
+        {
+            value = value[..MaximumCensoredWordLength];
+        }
         if (value.Length <= 2) return new string('*', value.Length);
         return value[0] + new string('*', value.Length - 2) + value[^1];
     }
