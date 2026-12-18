@@ -33,30 +33,28 @@ object PlaybackFilterTaxonomy {
     // this change may still carry old events in those groups, and this makes sure none of
     // them render a switch even for those, matching the backend's own permanent removal.
     //
-    // Redesigned at the owner's explicit request from three switches into seven real,
-    // independently-switchable categories, matching the backend's own
-    // ContentTaxonomy.EnforcedLabels redesign (see that list's own remarks for the full
-    // account) and the iOS client's identical change. All seven stay under the one "Sexual
-    // Content" parent, by the owner's own explicit instruction on the visual hierarchy:
-    // Sexual Content (the one root switch) > each of the seven filter categories (its own
-    // independent switch) > the individual named, timestamped events found inside that
-    // category. A listener turns off one category (say, Nudity) without affecting the other
-    // six, exactly the way the three old groups already worked under the same shared parent
-    // -- the redesign only changed how many groups exist and what each one means, not the
-    // three-level shape itself.
+    // Redesigned at the owner's explicit request from three switches collapsed under one
+    // "Sexual Content" parent into seven real, independently-switchable top-level
+    // categories, matching the backend's own ContentTaxonomy.EnforcedLabels redesign (see
+    // that list's own remarks for the full account) and the iOS client's identical change.
+    // Each category gets its OWN parentLabel rather than sharing a single "Sexual Content"
+    // wrapper: with sexual content as the only thing this deployment ever filters, a shared
+    // root above all seven would be a pointless extra tap to reach the only branch that
+    // exists. Each category still contains exactly one group today, since the backend
+    // taxonomy has not (yet) split any of these seven further.
     // Explicit group numbers rather than sequential indexing: the real group numbers below
     // must match ContentTaxonomy.Mappings' own GUIDs exactly -- sexual_dialogue is group 1,
     // sexual_references_humor is group 2, sexual_nudity is group 3, sexual_implied_activity
     // is group 4, sexual_violence is group 7, sexual_explicit_acts is group 9,
     // sexual_sexualization is the newly-added group 10.
     private val definitions = mapOf(
-        group(1, 3) to Definition("Sexual Content", "Nudity"),
-        group(1, 10) to Definition("Sexual Content", "Sexualization"),
-        group(1, 1) to Definition("Sexual Content", "Sexual Dialogue"),
-        group(1, 2) to Definition("Sexual Content", "Sexual References & Humor"),
-        group(1, 4) to Definition("Sexual Content", "Implied Sexual Activity"),
-        group(1, 9) to Definition("Sexual Content", "Explicit Sexual Acts"),
-        group(1, 7) to Definition("Sexual Content", "Sexual Violence & Abuse"),
+        group(1, 3) to Definition("Nudity", "Nudity"),
+        group(1, 10) to Definition("Sexualization", "Sexualization"),
+        group(1, 1) to Definition("Sexual Dialogue", "Sexual Dialogue"),
+        group(1, 2) to Definition("Sexual References & Humor", "Sexual References & Humor"),
+        group(1, 4) to Definition("Implied Sexual Activity", "Implied Sexual Activity"),
+        group(1, 9) to Definition("Explicit Sexual Acts", "Explicit Sexual Acts"),
+        group(1, 7) to Definition("Sexual Violence & Abuse", "Sexual Violence & Abuse"),
     )
 
     // Explicit sexual acts and sexual violence are never allowed to lose the aggregate
