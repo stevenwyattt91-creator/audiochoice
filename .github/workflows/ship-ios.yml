@@ -24,14 +24,16 @@ permissions:
 
 jobs:
   ship:
-    runs-on: macos-15
+    # macos-15's default Xcode (16.x, iOS 18.5 SDK) is no longer accepted by App Store Connect --
+    # a real run against it failed validation with "This app was built with the iOS 18.5 SDK.
+    # iOS and iPadOS apps must be built with the iOS 26 SDK or later." macos-26 is GitHub's
+    # current GA image carrying Xcode 26+; it is ARM64-only, which this project's own local
+    # builds already run on and is not a constraint here.
+    runs-on: macos-26
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # No explicit version pin: macos-15 runners default to a current Xcode 16.x, well above
-      # this project's IPHONEOS_DEPLOYMENT_TARGET of 17.0. Printed so a real run's log always
-      # shows exactly what built it, since GitHub rotates the default version over time.
       - name: Report the Xcode version in use
         run: xcodebuild -version
 
