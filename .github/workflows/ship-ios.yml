@@ -1,0 +1,86 @@
+name: Ship iOS to TestFlight
+
+# Manual only, deliberately. This workflow decodes a real App Store Connect signing key into
+# the runner's filesystem and uploads a build under this team's identity -- on a public repo,
+# that must never be reachable from a fork's pull_request run or an ordinary push, only from
+# someone with write access clicking "Run workflow."
+#
+# Runs on a GitHub-hosted macOS runner rather than any local or rented Mac. For a public repo,
+# macOS Actions minutes are free and unmetered, so a release that happens a few times a year
+# costs nothing to run here, versus paying for a Mac (cloud or physical) to sit mostly idle
+# between releases.
+on:
+  workflow_dispatch:
+    inputs:
+      validateOnly:
+        description: >-
+          Stop after validation; upload nothing. Use this to confirm signing and export work
+          before actually publishing a build to TestFlight.
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # Needed to commit the bumped CURRENT_PROJECT_VERSION back to the repo.
+
+jobs:
+  ship:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # No explicit version pin: macos-15 runners default to a current Xcode 16.x, well above
+      # this project's IPHONEOS_DEPLOYMENT_TARGET of 17.0. Printed so a real run's log always
+      # shows exactly what built it, since GitHub rotates the default version over time.
+      - name: Report the Xcode version in use
+        run: xcodebuild -version
+
+      # Build numbers cannot be reused once a build has been uploaded, so this always moves
+      # forward by one rather than relying on someone remembering to bump it by hand before
+      # running the workflow.
+      - name: Bump the build number
+        id: bump
+        run: |
+          project="ios-app/AudioChoice.xcodeproj/project.pbxproj"
+          current=$(grep -m1 "CURRENT_PROJECT_VERSION = " "$project" | grep -o '[0-9]\+')
+          next=$((current + 1))
+          sed -i '' "s/CURRENT_PROJECT_VERSION = $current;/CURRENT_PROJECT_VERSION = $next;/g" "$project"
+          echo "Bumped CURRENT_PROJECT_VERSION: $current -> $next"
+          echo "buildNumber=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the App Store Connect API key
+        env:
+          ASC_KEY_B64: ${{ secrets.AUDIOCHOICE_ASC_KEY_B64 }}
+          ASC_KEY_ID: ${{ secrets.AUDIOCHOICE_ASC_KEY_ID }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$ASC_KEY_B64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+
+      - name: Archive, export and upload to TestFlight
+        env:
+          AUDIOCHOICE_ASC_KEY_ID: ${{ secrets.AUDIOCHOICE_ASC_KEY_ID }}
+          AUDIOCHOICE_ASC_ISSUER_ID: ${{ secrets.AUDIOCHOICE_ASC_ISSUER_ID }}
+          AUDIOCHOICE_TEAM_ID: ${{ secrets.AUDIOCHOICE_TEAM_ID }}
+        run: |
+          if [ "${{ inputs.validateOnly }}" = "true" ]; then
+            bash scripts/ship-ios-testflight.sh --validate
+          else
+            bash scripts/ship-ios-testflight.sh
+          fi
+
+      # Only once the upload has actually succeeded -- a failed run must not leave a bumped
+      # build number committed with no corresponding build to show for it, since the next run
+      # would then skip a number for no reason.
+      - name: Commit the bumped build number
+        if: success() && inputs.validateOnly != true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ios-app/AudioChoice.xcodeproj/project.pbxproj
+          git commit -m "iOS build ${{ steps.bump.outputs.buildNumber }}, shipped via Actions"
+          git push
+
+      - name: Clean up the signing key
+        if: always()
+        run: rm -rf "$HOME/.appstoreconnect"
