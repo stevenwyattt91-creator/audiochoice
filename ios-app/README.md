@@ -103,3 +103,47 @@ bookmark screens, privacy disclosures, empty states, and a production-sized
 AudioChoice app icon.
 
 The existing local prototype remains unchanged.
+
+## Releasing to TestFlight
+
+Shipping a build to TestFlight does not require a Mac at all, local or rented. The
+`Ship iOS to TestFlight` GitHub Actions workflow (`.github/workflows/ship-ios.yml`)
+runs on a GitHub-hosted macOS runner and does the whole archive/sign/export/upload
+itself:
+
+1. On GitHub, open **Actions → Ship iOS to TestFlight → Run workflow** (or from the
+   command line: `gh workflow run ship-ios.yml`).
+2. Leave **validateOnly** unchecked for a real release, or check it to archive,
+   sign, export, and validate without uploading anything or consuming a build
+   number -- useful for confirming a change did not break signing before actually
+   shipping it.
+3. The run takes 6-10 minutes. On success, it uploads the build to App Store
+   Connect and commits the bumped `CURRENT_PROJECT_VERSION` back to `main` for
+   you, so the next release never has to remember to do that by hand.
+4. Processing in App Store Connect takes a few more minutes before the build is
+   selectable as a TestFlight test build.
+
+This only needs to run when something that requires a real client change ships --
+in practice, a filter-taxonomy change, since nearly everything else is backend-only
+and reaches the app with no release at all. The workflow is `workflow_dispatch`
+only (no automatic trigger on push), since it handles a real App Store Connect
+signing key and this is a public repository; it will never run from a fork's pull
+request.
+
+### Signing
+
+The App Store Connect API key does the signing, the same way `scripts/
+ship-ios-testflight.sh` has always worked locally: Xcode creates and renews the
+distribution certificate and provisioning profile itself, with nothing to export
+between machines. The workflow stores the `.p8` key base64-encoded as the repository
+secret `AUDIOCHOICE_ASC_KEY_B64`, alongside `AUDIOCHOICE_ASC_KEY_ID`,
+`AUDIOCHOICE_ASC_ISSUER_ID`, and `AUDIOCHOICE_TEAM_ID`. Rotating the key means
+updating `AUDIOCHOICE_ASC_KEY_B64` (and `AUDIOCHOICE_ASC_KEY_ID` if the key ID
+changes) in the repository's Actions secrets; nothing else needs to change.
+
+### Runner image
+
+Pinned to `macos-26` rather than `macos-latest` or `macos-15`. App Store Connect
+now rejects builds made with an SDK older than iOS 26 (the requirement that broke
+this workflow's own first real run, against `macos-15`'s Xcode 16.4), so the
+runner has to carry Xcode 26 or later.
