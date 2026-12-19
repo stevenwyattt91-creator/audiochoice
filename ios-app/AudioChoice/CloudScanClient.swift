@@ -454,6 +454,27 @@ struct CloudScanClient {
         guard let http = response as? HTTPURLResponse else { throw CloudClientError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             let message = data.flatMap { try? JSONDecoder().decode(ServerError.self, from: $0).error }
+            // 401 means this exact token is no longer valid -- a session that expired (every
+            // session lasts 30 days; see user_sessions.expires_at), was signed out elsewhere, or
+            // was revoked by a password reset. The server never sends a body for this case (see
+            // Program.cs's own auth middleware), so message is always nil here, and without this
+            // branch every one of those ordinary, expected events reached a listener as a bare
+            // "The AudioChoice server returned error 401" with no indication of what to do about
+            // it -- a real account (not a fabricated one) sat on this for weeks after a session
+            // quietly expired, with every import attempt failing the same unexplained way.
+            // Handled once, centrally, here rather than at each of CloudScanClient's call sites:
+            // every one of them already funnels through this same validate(response:data:), so
+            // this is the one place a 401 can be told apart from a client that is still signed in
+            // but hit some other failure.
+            if http.statusCode == 401 {
+                // Fired rather than awaited, the same way signOut() fires its own push
+                // unregister call: validate(response:data:) runs on whatever thread the
+                // network call completed on, not necessarily the main actor AuthSession
+                // requires, and the 401 is reported to the caller either way via the thrown
+                // error below -- expiring the session is a side effect for next time, not
+                // something this request is waiting on.
+                Task { @MainActor in AuthSession.shared.expireSession() }
+            }
             throw CloudClientError.server(http.statusCode, message)
         }
     }

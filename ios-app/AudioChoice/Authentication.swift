@@ -204,6 +204,10 @@ struct AuthenticationClient {
 final class AuthSession: ObservableObject {
     static let shared = AuthSession()
     @Published private(set) var user: AuthUser?
+    /// Set once by expireSession() and read by AccountScreen the next time it appears, so the
+    /// sign-in screen can say why the listener is looking at it rather than leaving that to the
+    /// generic "error 401" a failed request already showed moments earlier.
+    @Published private(set) var sessionExpiredMessage: String?
     private let userKey = "authenticatedUser"
 
     private init() {
@@ -241,6 +245,28 @@ final class AuthSession: ObservableObject {
         if let client, let deviceToken {
             Task { try? await client.unregisterPushDevice(token: deviceToken) }
         }
+    }
+
+    /// Called when the server answers 401 to a request this device believed was signed in.
+    ///
+    /// Not a call to signOut(): that also fires a push-unregister request against the very
+    /// token that was just rejected, which would only fail the same way again for no benefit --
+    /// the server has already forgotten this session, there is nothing left to tell it. Only the
+    /// local, already-dead credential needs clearing here, plus a message explaining why the
+    /// listener has been returned to the sign-in screen, which a bare "error 401" never did.
+    func expireSession() {
+        guard user != nil else { return }
+        CloudCredentialStore.saveToken("")
+        UserDefaults.standard.removeObject(forKey: userKey)
+        sessionExpiredMessage = "Your session expired. Please sign in again."
+        user = nil
+    }
+
+    /// Read once by AccountScreen when it appears, so the message is shown exactly once rather
+    /// than persisting through an unrelated later sign-in attempt's own error display.
+    func consumeSessionExpiredMessage() -> String? {
+        defer { sessionExpiredMessage = nil }
+        return sessionExpiredMessage
     }
 
     /// Deletes the account on the server, then clears this device the same way `signOut()` does.

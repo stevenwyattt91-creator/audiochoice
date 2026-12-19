@@ -38,6 +38,14 @@ struct AccountScreen: View {
                 signedInForm
             }
         }
+        .onAppear {
+            // Shown exactly once: consumeSessionExpiredMessage() clears it on read, so an
+            // unrelated later visit to this screen (a deliberate sign-out, or just switching
+            // tabs and back) never resurfaces a stale "session expired" notice.
+            if let message = AuthSession.shared.consumeSessionExpiredMessage() {
+                errorMessage = message
+            }
+        }
         .sheet(isPresented: $resettingPassword) {
             NavigationStack {
                 PasswordResetScreen(initialEmail: email) { restoredEmail in
